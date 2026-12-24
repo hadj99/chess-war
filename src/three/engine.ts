@@ -27,18 +27,18 @@ export type Highlights = {
 export const squarePos = (sq: string, y = 0) => new THREE.Vector3(sq.charCodeAt(0) - 97 - 3.5, y, 3.5 - (Number(sq[1]) - 1));
 const sqName = (f: number, r: number) => "abcdefgh"[f] + (r + 1);
 
-function canvasTex(size: number, draw: (g: CanvasRenderingContext2D, s: number) => void) {
+function canvasTex(size: number, draw: (g: CanvasRenderingContext2D, s: number) => void, anisotropy = 8) {
   const c = document.createElement("canvas");
   c.width = c.height = size;
   draw(c.getContext("2d")!, size);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = anisotropy;
   return t;
 }
 
-function marble(base: string, vein: string) {
-  return canvasTex(256, (g, s) => {
+function marble(base: string, vein: string, size = 256, anisotropy = 8) {
+  return canvasTex(size, (g, s) => {
     g.fillStyle = base;
     g.fillRect(0, 0, s, s);
     for (let i = 0; i < 1400; i++) {
@@ -60,7 +60,7 @@ function marble(base: string, vein: string) {
       }
       g.stroke();
     }
-  });
+  }, anisotropy);
 }
 
 export type EngineOptions = {
@@ -105,21 +105,30 @@ export class Engine {
   private pointers = new Map<number, { x: number; y: number; sx: number; sy: number }>();
   private dragged = false;
   private pinch = 0;
+  private camBase = new THREE.Vector3();
+  private camLook = new THREE.Vector3();
+  private paused = false;
   cinematic = true;
 
   constructor(private container: HTMLElement, private opts: EngineOptions) {
     const { mobile } = opts;
     this.elevation = this.defaultElevation();
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.5 : 1.75));
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: !mobile, // MSAA is the single most expensive thing on phone GPUs
+      powerPreference: "high-performance",
+      alpha: false,
+      stencil: false,
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, mobile ? 1.25 : 1.75));
+    this.renderer.setClearColor(0x0b0916, 1);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = mobile ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     const el = this.renderer.domElement;
-    el.style.cssText = "display:block;width:100%;height:100%;touch-action:none;";
+    el.style.cssText = "display:block;width:100%;height:100%;touch-action:none;background:#0b0916;transform:translateZ(0);backface-visibility:hidden;";
     container.appendChild(el);
-    this.fx = new Fx(this.scene, mobile ? 0.5 : 1);
+    this.fx = new Fx(this.scene, mobile ? 0.4 : 1);
     this.buildWorld();
 
     if (!mobile) {
@@ -174,8 +183,10 @@ export class Engine {
 
     // tiles
     const tg = new THREE.BoxGeometry(1, 0.2, 1);
-    const light = [marble("#d9c8a5", "rgba(130,100,60,0.3)"), marble("#d3c09b", "rgba(110,80,50,0.3)")];
-    const darkT = [marble("#5b3a2c", "rgba(230,190,140,0.18)"), marble("#533427", "rgba(230,190,140,0.18)")];
+    const texSize = this.opts.mobile ? 128 : 256;
+    const aniso = this.opts.mobile ? 4 : 8;
+    const light = [marble("#d9c8a5", "rgba(130,100,60,0.3)", texSize, aniso), marble("#d3c09b", "rgba(110,80,50,0.3)", texSize, aniso)];
+    const darkT = [marble("#5b3a2c", "rgba(230,190,140,0.18)", texSize, aniso), marble("#533427", "rgba(230,190,140,0.18)", texSize, aniso)];
     const mats = [light, darkT].map((set) => set.map((map) => new THREE.MeshStandardMaterial({ map, roughness: 0.38, metalness: 0.08 })));
     for (let r = 0; r < 8; r++)
       for (let f = 0; f < 8; f++) {
@@ -246,7 +257,7 @@ export class Engine {
     }
 
     // drifting embers
-    const n = this.opts.mobile ? 120 : 320;
+    const n = this.opts.mobile ? 70 : 320;
     const p = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) p.set([(Math.random() - 0.5) * 26, Math.random() * 9, (Math.random() - 0.5) * 26], i * 3);
     const g = new THREE.BufferGeometry();
@@ -595,6 +606,7 @@ export class Engine {
 
   private loop = (now: number) => {
     if (this.disposed) return;
+    if (this.paused) { this.last = now; return; }
     this.raf = requestAnimationFrame(this.loop);
     const real = Math.min(0.15, Math.max(0, (now - this.last) / 1000));
     this.last = now;
@@ -609,9 +621,9 @@ export class Engine {
     this.cineW += (this.cineWTarget - this.cineW) * Math.min(1, real * 3.2);
     const el = this.topView ? 1.5 : this.elevation;
     const d = this.fitDist * this.zoom * (this.opts.attract ? 0.95 : 1);
-    const base = new THREE.Vector3(Math.sin(this.theta) * Math.cos(el) * d, Math.sin(el) * d, Math.cos(this.theta) * Math.cos(el) * d);
+    const base = this.camBase.set(Math.sin(this.theta) * Math.cos(el) * d, Math.sin(el) * d, Math.cos(this.theta) * Math.cos(el) * d);
     this.camera.position.lerpVectors(base, this.cinePos, this.cineW);
-    const look = new THREE.Vector3().lerp(this.cineLook, this.cineW);
+    const look = this.camLook.set(0, 0, 0).lerp(this.cineLook, this.cineW);
     // tilt and pull back to keep a leaping attacker in frame
     const rise = this.follow ? Math.max(0, this.follow.position.y - 0.4) : 0;
     this.lift += (rise - this.lift) * Math.min(1, real * 9);
@@ -647,6 +659,16 @@ export class Engine {
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
   };
+
+  /** Stop drawing while the app/tab is hidden (saves battery, avoids WebGL glitches on resume). */
+  setPaused(paused: boolean) {
+    if (paused === this.paused || this.disposed) return;
+    this.paused = paused;
+    cancelAnimationFrame(this.raf);
+    if (paused) return;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.loop);
+  }
 
   dispose() {
     this.disposed = true;

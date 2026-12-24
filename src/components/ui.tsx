@@ -44,7 +44,19 @@ export function Stage({ options, onReady, className }: { options: EngineOptions;
   useEffect(() => {
     const engine = new Engine(host.current!, { ...opts.current, onSquare: opts.current.onSquare && ((s) => opts.current.onSquare?.(s)) });
     ready.current(engine);
-    return () => engine.dispose();
+    // Stop drawing when the app goes to the background, resume when it comes back.
+    const onVisibility = () => engine.setPaused(document.hidden);
+    const onBlur = () => engine.setPaused(true);
+    const onFocus = () => engine.setPaused(false);
+    document.addEventListener("visibilitychange", onVisibility);
+    window.addEventListener("blur", onBlur);
+    window.addEventListener("focus", onFocus);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      window.removeEventListener("blur", onBlur);
+      window.removeEventListener("focus", onFocus);
+      engine.dispose();
+    };
   }, []);
   return <div ref={host} className={cn("overflow-hidden", className)} />;
 }

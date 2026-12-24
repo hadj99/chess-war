@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chess, type Square } from "chess.js";
 import BotWorker from "../game/ai.worker?worker&inline";
 import { BOT_LEVELS, findBestMove, type LevelConfig } from "../game/ai";
@@ -84,6 +84,12 @@ export function Game({ config, device, onExit, onNext, room }: {
   const viewColor: Color = bot || online ? playerColor : autoRotate ? turn : "w";
   const multiplier = bot ? 1 + (level - 1) * 0.25 : 1;
   const myScore = scores[playerColor];
+  // Threats only change when the board does (version), not on every tap — keeps
+  // the phone from recomputing a full attack map while you drag across the board.
+  const threatened = useMemo(
+    () => (help && myTurn && !over && !busy ? threatenedPieces(chess, turn) : []),
+    [version, help, myTurn, over, busy, turn, chess],
+  );
 
   useEffect(() => {
     // Web Workers can be unavailable in some WebViews (e.g. older Android).
@@ -310,7 +316,7 @@ export function Game({ config, device, onExit, onNext, room }: {
       h.check = chess.isCheck() && !over ? findKing(chess, turn) : null;
       h.selected = selected;
       h.hint = hint;
-      if (help && myTurn && !over) h.threatened = threatenedPieces(chess, turn);
+      if (help && myTurn && !over) h.threatened = threatened;
       if (selected && help) {
         const ms = chess.moves({ square: selected as Square, verbose: true });
         h.moves = ms.filter((m) => !m.captured).map((m) => m.to);
@@ -318,7 +324,7 @@ export function Game({ config, device, onExit, onNext, room }: {
       }
     }
     e.setHighlights(h);
-  }, [chess, version, ready, busy, selected, cursor, hint, help, over, myTurn, turn]);
+  }, [chess, version, ready, busy, selected, cursor, hint, help, over, myTurn, turn, threatened]);
 
   const onReady = (e: Engine) => {
     engine.current = e;
@@ -341,7 +347,7 @@ export function Game({ config, device, onExit, onNext, room }: {
   else if (coachPiece) coach = { title: `${PIECES[coachPiece.type].icon} ${PIECES[coachPiece.type].name}${selected ? ` on ${selected}` : ""}`, text: `${PIECES[coachPiece.type].how} ${selected && !chess.moves({ square: selected as Square }).length ? "It has no legal moves right now." : ""}` };
   else if (hint) coach = { title: "💡 Hint", text: `Try moving ${PIECES[chess.get(hint.from as Square)?.type ?? "p"].name} from ${hint.from} to ${hint.to}.` };
   else if (chess.isCheck()) coach = { title: "⚠ Check!", text: "Your King is attacked. Move it, block the attack, or capture the attacker." };
-  else if (threatenedPieces(chess, turn).length) coach = { title: "Danger!", text: "Pieces with an orange diamond can be taken. Move or defend them." };
+  else if (threatened.length) coach = { title: "Danger!", text: "Pieces with an orange diamond can be taken. Move or defend them." };
   else coach = { title: "Your move", text: chess.history().length < 8 ? "Fight for the center and bring out Knights and Bishops." : "Tap a piece to see where it can go. Look for red targets!" };
 
   const captured = (by: Color) => chess.history({ verbose: true }).filter((m) => m.captured && m.color === by).map((m) => PIECES[m.captured!].icon + "\uFE0E");

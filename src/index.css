@@ -7,16 +7,45 @@ html,
 body {
   margin: 0;
   background: #0b0916;
+  color-scheme: dark;
   overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
   height: 100%;
+  /* Android WebView flashes the page background when the document rubber-bands. */
+  overflow: hidden;
+}
+
+/*
+ * Phones: frosted glass (backdrop-filter) over a WebGL canvas is the main cause
+ * of the flashing/flickering screen on Android WebView, and it is expensive.
+ * Use flat translucent panels there instead.
+ */
+@media (pointer: coarse) {
+  *,
+  *::before,
+  *::after {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+  .backdrop-blur,
+  .backdrop-blur-sm,
+  .backdrop-blur-md,
+  .backdrop-blur-lg {
+    background-color: rgba(20, 16, 31, 0.92);
+  }
+  /* Kill heavy decorative filters that force full-screen repaints. */
+  .title-glow {
+    filter: none;
+    color: #f5b942;
+  }
 }
 
 #root {
   height: 100dvh;
+  overflow: hidden;
   padding-top: env(safe-area-inset-top);
   padding-bottom: env(safe-area-inset-bottom);
   padding-left: env(safe-area-inset-left);

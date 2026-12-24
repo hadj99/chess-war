@@ -10,15 +10,29 @@ import { RoomClient, cleanCode, roomCode, roomLink, savedRoomRole, validCode, ty
 import type { Engine } from "./three/engine";
 import { cn } from "./utils/cn";
 
-type Screen = "device" | "menu" | "game" | "gallery";
+type Screen = "menu" | "game" | "gallery";
 
 const startPosition = () => new Chess().board().flat().filter((p) => p !== null).map((p) => ({ square: p.square, type: p.type, color: p.color }));
 const queryCode = () => cleanCode(new URLSearchParams(window.location.search).get("room") || "");
-const touchDevice = () => window.matchMedia("(pointer: coarse)").matches ? "phone" : "pc";
+const nativeApp = () => {
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  return !!cap?.isNativePlatform?.();
+};
+/** No more "PC or phone?" question: guess from the device, remember the answer. */
+const detectDevice = (): Device => {
+  if (nativeApp()) return "phone";
+  try {
+    const saved = localStorage.getItem("bc-device");
+    if (saved === "phone" || saved === "pc") return saved;
+  } catch { /* ignore */ }
+  const coarse = window.matchMedia("(pointer: coarse)").matches;
+  const small = Math.min(window.innerWidth, window.innerHeight) < 820;
+  return coarse || small ? "phone" : "pc";
+};
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>(() => validCode(queryCode()) ? "menu" : "device");
-  const [device, setDevice] = useState<Device>(() => validCode(queryCode()) ? touchDevice() : "pc");
+  const [screen, setScreen] = useState<Screen>("menu");
+  const [device, setDevice] = useState<Device>(detectDevice);
   const [mode, setMode] = useState<"bot" | "local" | "online">(() => validCode(queryCode()) ? "online" : "bot");
   const [level, setLevel] = useState(() => store.unlocked());
   const [color, setColor] = useState<Color>("w");
@@ -88,16 +102,25 @@ export default function App() {
 
   const selectMode = (next: "bot" | "local" | "online") => { if (room && next !== "online") exit(); setMode(next); };
 
+  /** Flip between the big-button phone layout and the side-panel PC layout. */
+  const toggleDevice = () => {
+    sfx.unlock(); sfx.select();
+    setDevice((d) => {
+      const next: Device = d === "phone" ? "pc" : "phone";
+      try { localStorage.setItem("bc-device", next); } catch { /* ignore */ }
+      return next;
+    });
+  };
+
   if (screen === "game" && config) return <><Game key={gameKey} config={config} device={device} onExit={exit} onNext={start} room={room ?? undefined} /><MusicPlayer /></>;
   if (screen === "gallery") return <><Gallery device={device} onExit={exit} /><MusicPlayer /></>;
 
-  const touchLikely = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   const unlocked = store.unlocked();
 
   return (
     <>
     <div className="relative h-dvh w-full overflow-hidden bg-[#0b0916] text-amber-50">
-      {mode !== "online" && <Stage className="absolute inset-0" options={{ mobile: true, attract: true }} onReady={(e: Engine) => e.setPosition(startPosition())} />}
+      {mode !== "online" && <Stage className="absolute inset-0" options={{ mobile: device === "phone", attract: true }} onReady={(e: Engine) => e.setPosition(startPosition())} />}
       <div className="absolute inset-0 overflow-y-auto bg-gradient-to-b from-black/70 via-black/30 to-black/75">
         <div className="mx-auto flex min-h-full w-full max-w-lg flex-col items-center justify-center gap-4 p-4">
           <header className="text-center">
@@ -105,32 +128,7 @@ export default function App() {
             <h1 className="font-title title-glow text-5xl font-black sm:text-6xl">BATTLE CHESS</h1>
           </header>
 
-          {screen === "device" ? (
-            <div className="pop w-full">
-              <h2 className="mb-3 text-center text-lg font-semibold">How are you playing?</h2>
-              <div className="grid grid-cols-2 gap-3">
-                {([
-                  ["phone", "📱", "Phone", "Big buttons · tap, drag & pinch"],
-                  ["pc", "🖥️", "PC", "Side panel · mouse & keyboard · extra glow"],
-                ] as const).map(([d, icon, name, desc]) => (
-                  <button
-                    key={d}
-                    onClick={() => { sfx.unlock(); sfx.select(); setDevice(d); setScreen("menu"); }}
-                    className={cn(
-                      "rounded-2xl border-2 bg-[#14101f]/85 p-5 text-center backdrop-blur transition hover:-translate-y-1 hover:border-amber-300 active:scale-95",
-                      (touchLikely ? "phone" : "pc") === d ? "border-amber-300/70" : "border-white/10",
-                    )}
-                  >
-                    <div className="text-6xl">{icon}</div>
-                    <div className="font-title mt-2 text-2xl font-bold text-amber-200">{name}</div>
-                    <div className="mt-1 text-xs text-stone-300">{desc}</div>
-                    {(touchLikely ? "phone" : "pc") === d && <div className="mt-2 text-[10px] font-bold uppercase text-emerald-300">Recommended</div>}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <Panel className="pop w-full p-4">
+          <Panel className="pop w-full p-4">
               <div className="grid grid-cols-3 gap-2">
                 <Btn variant={mode === "bot" ? "gold" : "ghost"} className="py-3" onClick={() => selectMode("bot")}>🤖 1 vs Bot</Btn>
                 <Btn variant={mode === "local" ? "gold" : "ghost"} className="py-3" onClick={() => selectMode("local")}>⚔️ 1 vs 1</Btn>
@@ -191,12 +189,11 @@ export default function App() {
               <div className="mt-2 grid grid-cols-3 gap-2">
                 <Btn onClick={() => setScreen("gallery")}>💀 Kill Gallery</Btn>
                 <Btn onClick={() => setGuide(true)}>❓ Learn</Btn>
-                <Btn onClick={() => setScreen("device")}>{device === "phone" ? "📱 Phone" : "🖥️ PC"}</Btn>
+                <Btn onClick={toggleDevice}>{device === "phone" ? "📱 Phone" : "🖥️ PC"}</Btn>
               </div>
               <div className="mt-3"><MusicControls compact /></div>
               <div className="mt-2 text-center text-xs text-stone-500">High score: {store.highScore()}</div>
-            </Panel>
-          )}
+          </Panel>
         </div>
       </div>
       {guide && <Guide device={device} onClose={() => setGuide(false)} />}

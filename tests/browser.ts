@@ -30,7 +30,6 @@ try {
   if (mode === "audio") {
     const page = await context(true);
     await page.goto(base);
-    await page.getByRole("button", { name: /Phone/ }).click();
     const tracks = page.getByRole("combobox", { name: "Bleach soundtrack" });
     await expect(tracks).toHaveValue("treachery");
     await expect(tracks.locator("option")).toHaveCount(7);
@@ -46,7 +45,6 @@ try {
     await page.getByRole("button", { name: "Minimize music player" }).click();
     await expect(page.getByTestId("music-player")).toBeHidden();
     await page.reload();
-    await page.getByRole("button", { name: /Phone/ }).click();
     await expect(page.getByRole("combobox", { name: "Bleach soundtrack" })).toHaveValue("number-one");
     await page.context().close();
     console.log("Bleach selection, playback controls, player, and preference persistence passed");
@@ -55,7 +53,6 @@ try {
   if (mode === "gallery" || mode === "all") {
   const gallery = await context(true);
   await gallery.goto(base);
-  await gallery.getByRole("button", { name: /Phone/ }).click();
   await gallery.getByRole("button", { name: /Kill Gallery/ }).click();
   await expect(gallery.getByRole("heading", { name: "Kill Gallery" })).toBeVisible();
   for (const [attacker, victim] of [["King", "Queen"], ["Rook", "Bishop"], ["Bishop", "Knight"], ["Knight", "Pawn"], ["Queen", "King"], ["Pawn", "Rook"]]) {
@@ -82,7 +79,6 @@ try {
   if (mode === "online" || mode === "all") {
   const host = await context();
   await host.goto(base);
-  await host.getByRole("button", { name: /Phone/ }).click();
   await host.getByRole("button", { name: /Online/ }).click();
   await host.getByRole("button", { name: /Create a room/ }).click();
   const code = (await host.getByTestId("room-code").innerText()).trim();

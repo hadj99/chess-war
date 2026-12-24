@@ -40,6 +40,10 @@ jobs:
           ls "$ANDROID_HOME/build-tools" || true
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
+      - name: Read version
+        id: ver
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
       - name: Install dependencies
         run: npm ci
 
@@ -58,34 +62,37 @@ jobs:
       - name: Rename APK
         run: |
           mkdir -p release
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release/battle-chess-3d-v1.0.0.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release/battle-chess-3d-v${{ steps.ver.outputs.version }}.apk"
           ls -lh release/
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: battle-chess-3d-apk
-          path: release/battle-chess-3d-v1.0.0.apk
+          path: release/battle-chess-3d-v${{ steps.ver.outputs.version }}.apk
           retention-days: 90
 
       - name: Publish GitHub Release (on tag)
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: release/battle-chess-3d-v1.0.0.apk
+          files: release/battle-chess-3d-v${{ steps.ver.outputs.version }}.apk
           generate_release_notes: true
           body: |
-            ## Battle Chess 3D — Android APK v1.0.0
+            ## Battle Chess 3D — Android APK v${{ steps.ver.outputs.version }}
 
             Play the exact same game as the website, offline on your phone.
 
             ### Install
-            1. Download `battle-chess-3d-v1.0.0.apk` below.
+            1. Download `battle-chess-3d-v${{ steps.ver.outputs.version }}.apk` below.
             2. Open it on your Android phone and tap **Install** (allow "Install unknown apps" for your browser/files app if asked).
             3. Open **Battle Chess 3D** and fight!
 
             ### What's inside
             - Full 3D battle chess: bot levels (Peasant → Dragon King), 1 vs 1 local duel, hints, undo, kill gallery
+            - Straight into the game — no "PC or phone?" screen, the phone layout is picked automatically
+            - Smoother on phones: no frosted-glass blur over the 3D canvas (that caused screen flicker),
+              lighter antialiasing/shadows and a lower render resolution on mobile
             - Same code as the web site — high scores and unlocked levels are saved on the device
             - Works offline (the whole game is bundled inside the APK)
 
