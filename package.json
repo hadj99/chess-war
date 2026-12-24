@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "tsc --noEmit && tsx --test tests/room.test.ts",
+    "test": "tsc --noEmit && tsx --test tests/*.test.ts",
     "test:browser": "tsx tests/browser.ts"
   },
   "dependencies": {

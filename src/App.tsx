@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Game, type GameConfig } from "./components/Game";
 import { Gallery } from "./components/Gallery";
+import { MusicControls, MusicPlayer } from "./components/MusicControls";
 import { Btn, Guide, Panel, Stage, type Device } from "./components/ui";
 import { LEVELS, store, type Color } from "./game/info";
 import { sfx } from "./audio";
@@ -63,6 +64,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    sfx.preload();
     const unlock = () => sfx.unlock();
     window.addEventListener("pointerdown", unlock, { once: true }); window.addEventListener("keydown", unlock, { once: true });
     return () => { window.removeEventListener("pointerdown", unlock); window.removeEventListener("keydown", unlock); };
@@ -86,13 +88,14 @@ export default function App() {
 
   const selectMode = (next: "bot" | "local" | "online") => { if (room && next !== "online") exit(); setMode(next); };
 
-  if (screen === "game" && config) return <Game key={gameKey} config={config} device={device} onExit={exit} onNext={start} room={room ?? undefined} />;
-  if (screen === "gallery") return <Gallery device={device} onExit={exit} />;
+  if (screen === "game" && config) return <><Game key={gameKey} config={config} device={device} onExit={exit} onNext={start} room={room ?? undefined} /><MusicPlayer /></>;
+  if (screen === "gallery") return <><Gallery device={device} onExit={exit} /><MusicPlayer /></>;
 
   const touchLikely = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   const unlocked = store.unlocked();
 
   return (
+    <>
     <div className="relative h-dvh w-full overflow-hidden bg-[#0b0916] text-amber-50">
       {mode !== "online" && <Stage className="absolute inset-0" options={{ mobile: true, attract: true }} onReady={(e: Engine) => e.setPosition(startPosition())} />}
       <div className="absolute inset-0 overflow-y-auto bg-gradient-to-b from-black/70 via-black/30 to-black/75">
@@ -190,13 +193,15 @@ export default function App() {
                 <Btn onClick={() => setGuide(true)}>❓ Learn</Btn>
                 <Btn onClick={() => setScreen("device")}>{device === "phone" ? "📱 Phone" : "🖥️ PC"}</Btn>
               </div>
+              <div className="mt-3"><MusicControls compact /></div>
               <div className="mt-2 text-center text-xs text-stone-500">High score: {store.highScore()}</div>
-              <div className="mt-1 text-center text-[10px] leading-snug text-stone-500">Music: <a className="underline hover:text-amber-200" href="https://www.silvermansound.com/free-music/the-rise-of-heroes" target="_blank" rel="noreferrer">The Rise Of Heroes by Shane Ivers</a> · <a className="underline hover:text-amber-200" href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a></div>
             </Panel>
           )}
         </div>
       </div>
       {guide && <Guide device={device} onClose={() => setGuide(false)} />}
     </div>
+    <MusicPlayer />
+    </>
   );
 }

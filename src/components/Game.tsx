@@ -6,6 +6,7 @@ import { LEVELS, PIECES, store, type Color, type PieceType } from "../game/info"
 import { sfx } from "../audio";
 import { roomLink, type RoomClient, type RoomView } from "../game/room";
 import type { Engine, Highlights, Placement } from "../three/engine";
+import { MusicControls } from "./MusicControls";
 import { BattleBanner, Btn, Guide, Modal, Panel, Stage, type Device } from "./ui";
 import { cn } from "../utils/cn";
 
@@ -68,7 +69,6 @@ export function Game({ config, device, onExit, onNext, room }: {
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(true);
   const [muted, setMuted] = useState(sfx.isMuted);
-  const [musicMuted, setMusicMuted] = useState(sfx.isMusicMuted);
   const [cinematic, setCinematic] = useState(true);
   const [autoRotate, setAutoRotate] = useState(true);
   const [roomView, setRoomView] = useState<RoomView | null>(() => room?.view ?? null);
@@ -451,7 +451,7 @@ export function Game({ config, device, onExit, onNext, room }: {
           <div className="flex flex-col gap-2">
             <Btn onClick={() => setHelp(!help)}>🎓 Beginner help: {help ? "On" : "Off"}</Btn>
             <Btn onClick={toggleMute}>{muted ? "🔇 Sound: Off" : "🔊 Sound: On"}</Btn>
-            <Btn onClick={() => { sfx.setMusicMuted(!musicMuted); setMusicMuted(!musicMuted); }}>{musicMuted ? "🎵 Music: Off" : "🎵 Music: On"}</Btn>
+            <MusicControls compact />
             <Btn onClick={() => { setCinematic(!cinematic); if (engine.current) engine.current.cinematic = !cinematic; }}>🎬 Kill camera: {cinematic ? "On" : "Off"}</Btn>
             {mode === "local" && (
               <Btn onClick={() => { setAutoRotate(!autoRotate); engine.current?.setSide(!autoRotate ? turn : "w"); }}>🔄 Turn board each move: {autoRotate ? "On" : "Off"}</Btn>

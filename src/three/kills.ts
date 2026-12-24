@@ -80,7 +80,6 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
   async p(c) {
     const { fx, a, vpos, dir } = c;
     const home = a.root.position.clone();
-    sfx.cry();
     await Promise.all([arm(fx, a.armL, -1.5, 0.35, ease.back, -0.5), arm(fx, a.armR, -0.15, 0.35)]);
     await jump(fx, a.root, home.clone(), 0.3, 0.3);
     fx.dust(home, 12);
@@ -104,7 +103,6 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
       jump(fx, a.root, vpos.clone().addScaledVector(dir, -0.6), 1.1, 0.5, ease.linear),
       fx.wait(0.22).then(() => Promise.all([arm(fx, a.armR, 0.35, 0.25, ease.in), rot(fx, a.body, "x", 0.45, 0.25, ease.in)])),
     ]);
-    sfx.stab();
     fx.shake(0.2);
     c.impact();
     fx.burst(at(vpos, 0.6), teamGlow(a.color), 50, { speed: 3 });
@@ -115,7 +113,6 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
   // Knight: rear up, somersault high, lance dive
   async n(c) {
     const { fx, a, vpos, dir } = c;
-    sfx.neigh();
     await Promise.all([rot(fx, a.body, "x", -0.65, 0.4, ease.back), arm(fx, a.armR, -2.6, 0.4)]);
     await fx.wait(0.2);
     await rot(fx, a.body, "x", 0.2, 0.15, ease.in);
@@ -141,8 +138,6 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
       a.root.position.lerpVectors(start, end, t);
       if (++acc % 2 === 0) fx.burst(at(a.root.position, a.root.position.y + 0.5), 0xffa640, 8, { speed: 0.5, gravity: -1, life: 0.4 });
     }, ease.in);
-    sfx.stab();
-    sfx.boom();
     fx.shake(0.4);
     c.impact();
     fx.shockwave(vpos, 0xffa640, 2.4, 0.7);
@@ -200,7 +195,6 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
     fx.slowmo(0.4, 0.45);
     fx.beam(vpos, col, 0.6, 1.3);
     fx.lightning(V(vpos.x, 7, vpos.z), at(vpos, 0.7), col, 0.5);
-    sfx.boom();
     fx.flash(at(vpos, 2), col, 50, 0.8);
     fx.shake(0.35);
     c.impact();
@@ -255,7 +249,6 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
     fx.scene.remove(ball);
     ball.geometry.dispose();
     (ball.material as THREE.Material).dispose();
-    sfx.boom();
     c.impact();
     fx.shake(0.45);
     fx.flash(target, 0xff6a10, 60, 0.7);
@@ -272,7 +265,6 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
   async q(c) {
     const { fx, a, v, vpos, heading } = c;
     const col = teamGlow(a.color);
-    sfx.draw();
     await Promise.all([arm(fx, a.armR, -1.6, 0.35, ease.back, -1.2), arm(fx, a.armL, -1.6, 0.35, ease.back, 1.2)]);
     const spot = a.root.position.clone();
     const blink = async (p: THREE.Vector3) => {
@@ -308,8 +300,6 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
     a.body.rotation.y = 0;
     fx.slash(at(vpos, 0.7), col, heading, 0.75, 1.3, 0.6);
     fx.slash(at(vpos, 0.7), 0xffffff, heading, -0.75, 1.3, 0.6);
-    sfx.clash();
-    sfx.stab();
     fx.flash(at(vpos, 1.2), col, 40, 0.6);
     fx.shake(0.3);
     c.impact();
@@ -321,7 +311,6 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
   async k(c) {
     const { fx, a, vpos, dir, heading } = c;
     const col = a.color === "w" ? 0xffc53d : 0xff3018;
-    sfx.draw();
     fx.dimTarget = 0.85;
     const sword = a.weapons[0];
     await Promise.all([arm(fx, a.armR, -2.5, 0.6), rot(fx, sword, "x", 2.65, 0.6), arm(fx, a.armL, -2.6, 0.6, ease.inOut, -0.3), rot(fx, a.body, "x", -0.15, 0.6)]);
@@ -350,8 +339,6 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
       rot(fx, a.body, "x", 0.5, 0.22, ease.in),
     ]);
     fx.slash(at(vpos, 0.9), col, heading + Math.PI / 2, 0, 1.4, 0.55);
-    sfx.clash();
-    sfx.boom();
     c.impact();
     fx.shake(0.6);
     fx.flash(at(vpos, 1), col, 80, 0.9);
@@ -398,7 +385,6 @@ export const deaths: Record<PieceType, (c: KillCtx) => Promise<void>> = {
   // Pawn: helmet pops off, body spins like a top, tumbles and bursts
   async p(c) {
     const { fx, v, dir } = c;
-    sfx.stab();
     detach(fx, v.upper, dir.clone().multiplyScalar(1.6).add(V(rnd(1), 4.2, rnd(1))), 18);
     const from = v.root.position.clone();
     const to = from.clone().addScaledVector(dir, 0.9).setY(0);
@@ -420,7 +406,6 @@ export const deaths: Record<PieceType, (c: KillCtx) => Promise<void>> = {
   // Knight: rears and whinnies, horse head is severed, body keels over
   async n(c) {
     const { fx, v, dir } = c;
-    sfx.neigh();
     await Promise.all([rot(fx, v.body, "x", -0.8, 0.35, ease.out), fx.tween(0.35, (t) => (v.upper.rotation.z = Math.sin(t * 30) * 0.2))]);
     fx.slash(at(v.root.position, 0.55), 0xffffff, Math.atan2(dir.x, dir.z) + 1.57, 0.2, 0.7, 0.3);
     sfx.clash();
@@ -440,7 +425,6 @@ export const deaths: Record<PieceType, (c: KillCtx) => Promise<void>> = {
   async b(c) {
     const { fx, v, vpos } = c;
     const y = v.root.position.y;
-    sfx.magic();
     const side = V(-c.dir.z, 0, c.dir.x);
     for (const s of [-1, 1]) {
       const half = v.upper.clone(true);
@@ -505,7 +489,6 @@ export const deaths: Record<PieceType, (c: KillCtx) => Promise<void>> = {
     const { fx, v, dir } = c;
     const ice = new THREE.Color(0x9fdcff);
     const start = v.main.color.clone();
-    sfx.magic();
     v.main.transparent = true;
     v.main.needsUpdate = true;
     v.main.emissive.set(0x3fa9ff);
@@ -517,7 +500,7 @@ export const deaths: Record<PieceType, (c: KillCtx) => Promise<void>> = {
       if (Math.random() < 0.7) fx.burst(V(v.root.position.x + rnd(0.6), v.root.position.y + Math.random() * 1.4, v.root.position.z + rnd(0.6)), 0xcdefff, 2, { speed: 0.2, gravity: 0.5, life: 0.6 });
     });
     for (let i = 0; i < 4; i++) {
-      sfx.select();
+      sfx.crack();
       fx.lightning(at(v.root.position, 0.2 + Math.random()), at(v.root.position, 0.2 + Math.random()).add(V(rnd(0.6), 0, rnd(0.6))), 0x9fdcff, 0.3);
       v.body.position.x = i % 2 ? 0.04 : -0.04;
       await fx.wait(0.12);
@@ -538,7 +521,6 @@ export const deaths: Record<PieceType, (c: KillCtx) => Promise<void>> = {
   // King: crown tumbles, he staggers to his knees, falls like a tower and erupts
   async k(c) {
     const { fx, v, dir } = c;
-    sfx.cry();
     if (v.crown) detach(fx, v.crown, V(dir.z, 0, -dir.x).multiplyScalar(1.1).add(V(0, 3.4, 0)), 8, 3.6, 0.07);
     await fx.tween(0.8, (t) => {
       v.body.rotation.z = Math.sin(t * 16) * 0.22 * (1 - t);

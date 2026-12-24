@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { PIECES, type Color, type PieceType } from "../game/info";
 import type { Engine } from "../three/engine";
+import { MusicControls } from "./MusicControls";
 import { BattleBanner, Btn, Panel, Stage, type Device } from "./ui";
 import { cn } from "../utils/cn";
 
@@ -95,6 +96,7 @@ export function Gallery({ device, onExit }: { device: Device; onExit: () => void
             <Btn disabled={fighting} onClick={() => setColor(color === "w" ? "b" : "w")}>{color === "w" ? "⚪ White" : "⚫ Black"} attacks</Btn>
             <Btn variant="gold" disabled={fighting} onClick={() => void fight()}>⚔ FIGHT!</Btn>
           </div>
+          <MusicControls compact />
         </Panel>
       </div>
     </div>

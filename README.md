@@ -13,6 +13,10 @@ npm run dev -- --host 0.0.0.0
 
 Choose **Online → Create a room**. Share the six-character code or copy the invite link; your friend chooses **Online → Join** or opens the link. The host plays White and should keep their tab open. Rooms use public MQTT-over-WebSocket relays; no account or shared Wi-Fi is needed. The game reconnects automatically and synchronizes legal moves, with a two-player limit. Public relays are for casual play; do not send sensitive information.
 
+## Audio
+
+Choose from seven official BLEACH OST recordings in the main menu, in-game Options, or the Kill Gallery. Music streams through YouTube’s official embedded player; if a browser or region blocks playback, use **Player** or the official YouTube link. The selection and music mute preference are saved on the device. Combat samples are bundled locally and have separate attack, impact, and death cues for each piece; music ducks during battles.
+
 ## Verify and deploy
 
 ```sh

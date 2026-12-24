@@ -513,8 +513,13 @@ export class Engine {
     }
 
     const ctxDone: { death?: Promise<void> } = {};
-    const ctx: KillCtx = { fx, a, v, dir, heading, vpos, impact: () => { ctxDone.death ??= deaths[v.type](ctx); } };
-    sfx.duck(true); sfx.battle();
+    const ctx: KillCtx = { fx, a, v, dir, heading, vpos, impact: () => {
+      if (ctxDone.death) return;
+      sfx.hit(a.type);
+      sfx.death(v.type);
+      ctxDone.death = deaths[v.type](ctx);
+    } };
+    sfx.duck(true); sfx.battle(); sfx.attack(a.type);
     try {
       await Promise.all([this.turnTo(a, heading), this.turnTo(v, heading + Math.PI)]);
       sfx.draw();
@@ -645,6 +650,7 @@ export class Engine {
 
   dispose() {
     this.disposed = true;
+    sfx.duck(false);
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();
     this.composer?.dispose();
