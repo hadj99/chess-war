@@ -1,27 +1,41 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Game, type GameConfig } from "./components/Game";
 import { Gallery } from "./components/Gallery";
+import { MusicControls, MusicPlayer } from "./components/MusicControls";
 import { Btn, Guide, Panel, Stage, type Device } from "./components/ui";
 import { LEVELS, store, type Color } from "./game/info";
 import { sfx } from "./audio";
+import { RoomClient, cleanCode, roomCode, roomLink, savedRoomRole, validCode, type RoomRole, type RoomView } from "./game/room";
 import type { Engine } from "./three/engine";
 import { cn } from "./utils/cn";
 
 type Screen = "device" | "menu" | "game" | "gallery";
 
 const startPosition = () => new Chess().board().flat().filter((p) => p !== null).map((p) => ({ square: p.square, type: p.type, color: p.color }));
+const queryCode = () => cleanCode(new URLSearchParams(window.location.search).get("room") || "");
+const touchDevice = () => window.matchMedia("(pointer: coarse)").matches ? "phone" : "pc";
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>("device");
-  const [device, setDevice] = useState<Device>("pc");
-  const [mode, setMode] = useState<"bot" | "local">("bot");
+  const [screen, setScreen] = useState<Screen>(() => validCode(queryCode()) ? "menu" : "device");
+  const [device, setDevice] = useState<Device>(() => validCode(queryCode()) ? touchDevice() : "pc");
+  const [mode, setMode] = useState<"bot" | "local" | "online">(() => validCode(queryCode()) ? "online" : "bot");
   const [level, setLevel] = useState(() => store.unlocked());
   const [color, setColor] = useState<Color>("w");
   const [config, setConfig] = useState<GameConfig | null>(null);
   const [gameKey, setGameKey] = useState(0);
   const [guide, setGuide] = useState(false);
-  const exit = useCallback(() => { setLevel(store.unlocked()); setScreen("menu"); }, []);
+  const [room, setRoom] = useState<RoomClient | null>(null);
+  const [roomView, setRoomView] = useState<RoomView | null>(null);
+  const [code, setCode] = useState(queryCode);
+  const [roomError, setRoomError] = useState("");
+  const [copied, setCopied] = useState(false);
+  const roomRef = useRef<RoomClient | null>(null);
+  const exit = useCallback(() => {
+    roomRef.current?.close(); roomRef.current = null; setRoom(null); setRoomView(null);
+    const url = new URL(window.location.href); if (url.searchParams.has("room")) { url.searchParams.delete("room"); window.history.replaceState(null, "", url); }
+    setLevel(store.unlocked()); setScreen("menu");
+  }, []);
 
   const start = (cfg: GameConfig) => {
     sfx.unlock();
@@ -31,15 +45,59 @@ export default function App() {
     setScreen("game");
   };
 
-  if (screen === "game" && config) return <Game key={gameKey} config={config} device={device} onExit={exit} onNext={start} />;
-  if (screen === "gallery") return <Gallery device={device} onExit={exit} />;
+  const openRoom = (role: RoomRole, supplied?: string) => {
+    const value = supplied ? cleanCode(supplied) : roomCode();
+    if (!validCode(value)) { setRoomError("Enter a six-character room code."); return; }
+    roomRef.current?.close();
+    const next = new RoomClient(value, role);
+    roomRef.current = next; setRoom(next); setRoomView(next.view); setCode(value); setRoomError(""); setCopied(false);
+    const url = new URL(window.location.href); url.searchParams.set("room", value); window.history.replaceState(null, "", url);
+  };
+
+  useEffect(() => {
+    const initial = queryCode();
+    if (validCode(initial)) {
+      const next = new RoomClient(initial, savedRoomRole(initial) === "host" ? "host" : "guest");
+      roomRef.current = next; setRoom(next); setRoomView(next.view);
+    }
+    return () => { roomRef.current?.close(false); roomRef.current = null; };
+  }, []);
+
+  useEffect(() => {
+    sfx.preload();
+    const unlock = () => sfx.unlock();
+    window.addEventListener("pointerdown", unlock, { once: true }); window.addEventListener("keydown", unlock, { once: true });
+    return () => { window.removeEventListener("pointerdown", unlock); window.removeEventListener("keydown", unlock); };
+  }, []);
+  useEffect(() => room?.subscribe(setRoomView), [room]);
+  useEffect(() => {
+    if (!room || !roomView?.snapshot?.guest || roomView.snapshot.closed || !roomView.guestOnline || !roomView.hostOnline || screen !== "menu") return;
+    if (room.role === "guest" && roomView.snapshot.guest !== room.playerId) return;
+    start({ mode: "online", level: 1, playerColor: room.role === "host" ? "w" : "b", startScore: 0 });
+  }, [room, roomView?.snapshot?.guest, roomView?.guestOnline, roomView?.snapshot?.closed, screen]);
+
+  const copy = async () => {
+    if (!room) return;
+    const link = roomLink(room.code);
+    try { await navigator.clipboard.writeText(link); setCopied(true); }
+    catch {
+      const input = document.createElement("textarea"); input.value = link; input.style.position = "fixed"; input.style.opacity = "0"; document.body.appendChild(input); input.select();
+      const ok = document.execCommand("copy"); input.remove(); setCopied(ok);
+    }
+  };
+
+  const selectMode = (next: "bot" | "local" | "online") => { if (room && next !== "online") exit(); setMode(next); };
+
+  if (screen === "game" && config) return <><Game key={gameKey} config={config} device={device} onExit={exit} onNext={start} room={room ?? undefined} /><MusicPlayer /></>;
+  if (screen === "gallery") return <><Gallery device={device} onExit={exit} /><MusicPlayer /></>;
 
   const touchLikely = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   const unlocked = store.unlocked();
 
   return (
+    <>
     <div className="relative h-dvh w-full overflow-hidden bg-[#0b0916] text-amber-50">
-      <Stage className="absolute inset-0" options={{ mobile: true, attract: true }} onReady={(e: Engine) => e.setPosition(startPosition())} />
+      {mode !== "online" && <Stage className="absolute inset-0" options={{ mobile: true, attract: true }} onReady={(e: Engine) => e.setPosition(startPosition())} />}
       <div className="absolute inset-0 overflow-y-auto bg-gradient-to-b from-black/70 via-black/30 to-black/75">
         <div className="mx-auto flex min-h-full w-full max-w-lg flex-col items-center justify-center gap-4 p-4">
           <header className="text-center">
@@ -73,9 +131,10 @@ export default function App() {
             </div>
           ) : (
             <Panel className="pop w-full p-4">
-              <div className="grid grid-cols-2 gap-2">
-                <Btn variant={mode === "bot" ? "gold" : "ghost"} className="py-3" onClick={() => setMode("bot")}>🤖 1 vs Bot</Btn>
-                <Btn variant={mode === "local" ? "gold" : "ghost"} className="py-3" onClick={() => setMode("local")}>⚔️ 1 vs 1</Btn>
+              <div className="grid grid-cols-3 gap-2">
+                <Btn variant={mode === "bot" ? "gold" : "ghost"} className="py-3" onClick={() => selectMode("bot")}>🤖 1 vs Bot</Btn>
+                <Btn variant={mode === "local" ? "gold" : "ghost"} className="py-3" onClick={() => selectMode("local")}>⚔️ 1 vs 1</Btn>
+                <Btn variant={mode === "online" ? "gold" : "ghost"} className="py-3" onClick={() => selectMode("online")}>🌐 Online</Btn>
               </div>
 
               {mode === "bot" ? (
@@ -103,18 +162,38 @@ export default function App() {
                     <Btn className={cn(color === "b" && "border-amber-300 bg-amber-300/20")} onClick={() => setColor("b")}>⚫ Play Black</Btn>
                   </div>
                 </>
-              ) : (
+              ) : mode === "local" ? (
                 <p className="mt-4 text-center text-sm text-stone-300">Two players share one {device === "phone" ? "phone" : "screen"}. The board turns to face whoever is moving.</p>
+              ) : room ? (
+                <div className="mt-4 text-center">
+                  <div className="text-xs font-bold uppercase tracking-widest text-stone-400">{room.role === "host" ? "Share this room code" : "Joining room"}</div>
+                  <div data-testid="room-code" className="font-title my-2 select-text text-4xl font-black tracking-[0.22em] text-amber-200">{room.code}</div>
+                  {room.role === "host" && <Btn className="w-full" onClick={() => void copy()}>{copied ? "✓ Invite link copied" : "🔗 Copy invite link"}</Btn>}
+                  <p className="mt-2 text-sm text-stone-300" aria-live="polite">{roomView?.error || roomError || (roomView?.status === "connected" ? room.role === "host" ? "Waiting for your friend to join…" : "Looking for your friend…" : roomView?.status === "offline" ? "Could not reach the online relays." : "Connecting to the online relays…")}</p>
+                  <Btn className="mt-2 w-full" onClick={exit}>Cancel</Btn>
+                </div>
+              ) : (
+                <div className="mt-4">
+                  <p className="text-center text-sm text-stone-300">Play a friend on another phone or computer. The host plays White.</p>
+                  <Btn variant="gold" className="mt-3 w-full py-2.5" onClick={() => openRoom("host")}>➕ Create a room</Btn>
+                  <div className="my-3 text-center text-[10px] font-bold uppercase tracking-[0.3em] text-stone-500">or join a friend</div>
+                  <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); openRoom("guest", code); }}>
+                    <input aria-label="Room code" className="min-w-0 flex-1 rounded-xl border border-white/15 bg-black/35 px-3 py-2 text-center font-mono text-base uppercase tracking-[0.25em] text-amber-100 outline-none placeholder:tracking-normal placeholder:text-stone-500 focus:border-amber-300" placeholder="6-character code" value={code} maxLength={6} onChange={(e) => { setCode(cleanCode(e.target.value)); setRoomError(""); }} autoComplete="off" autoCapitalize="characters" spellCheck={false} />
+                    <Btn type="submit" disabled={!validCode(code)}>Join</Btn>
+                  </form>
+                  {roomError && <p className="mt-2 text-center text-xs text-red-300" role="alert">{roomError}</p>}
+                </div>
               )}
 
-              <Btn variant="gold" className="font-title mt-4 w-full py-3 text-xl" onClick={() => start({ mode, level, playerColor: mode === "bot" ? color : "w", startScore: 0 })}>
+              {mode !== "online" && <Btn variant="gold" className="font-title mt-4 w-full py-3 text-xl" onClick={() => start({ mode, level, playerColor: mode === "bot" ? color : "w", startScore: 0 })}>
                 START BATTLE
-              </Btn>
+              </Btn>}
               <div className="mt-2 grid grid-cols-3 gap-2">
                 <Btn onClick={() => setScreen("gallery")}>💀 Kill Gallery</Btn>
                 <Btn onClick={() => setGuide(true)}>❓ Learn</Btn>
                 <Btn onClick={() => setScreen("device")}>{device === "phone" ? "📱 Phone" : "🖥️ PC"}</Btn>
               </div>
+              <div className="mt-3"><MusicControls compact /></div>
               <div className="mt-2 text-center text-xs text-stone-500">High score: {store.highScore()}</div>
             </Panel>
           )}
@@ -122,5 +201,7 @@ export default function App() {
       </div>
       {guide && <Guide device={device} onClose={() => setGuide(false)} />}
     </div>
+    <MusicPlayer />
+    </>
   );
 }

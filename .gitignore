@@ -1,4 +1,7 @@
 node_modules/
 dist/
-.DS_Store
+.playwright/
+playwright-report/
+test-results/
 *.local
+.DS_Store

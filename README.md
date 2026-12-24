@@ -1,54 +1,59 @@
-# Battle Chess 3D ♞
+# Battle Chess
 
-Every capture is a battle. A full 3D chess game — fight the bot through 8 levels
-(Peasant → Dragon King) or duel a friend on the same screen, with cinematic kill
-animations, sound effects, hints, undo and a kill gallery.
+Animated 3D chess with bot, same-screen, and online room-code modes.
 
-**Play it two ways — same game, same code:**
+## Run locally
 
-| | Where | How |
-|---|---|---|
-| 🌐 **Web site** | [chess-war-red.vercel.app](https://chess-war-red.vercel.app) | Open in any browser. On Android Chrome you can also use **⋮ → Add to Home screen** to install it like an app. |
-| 📱 **Android app (APK)** | [Latest release](https://github.com/hadj99/chess-war/releases/latest) | Download `battle-chess-3d-v1.0.0.apk`, open it on your phone and tap **Install**. Works offline. |
-
-## Run locally (web)
-
-```bash
+```sh
 npm ci
-npm run dev      # dev server
-npm run build    # production build -> dist/ (single self-contained index.html)
+npm run dev -- --host 0.0.0.0
 ```
 
-## Build the Android APK
+## Online play
 
-Requirements: Node.js 22+, JDK 17, Android SDK (or open the project in Android Studio).
+Choose **Online → Create a room**. Share the six-character code or copy the invite link; your friend chooses **Online → Join** or opens the link. The host plays White and should keep their tab open. Rooms use public MQTT-over-WebSocket relays; no account or shared Wi-Fi is needed. The game reconnects automatically and synchronizes legal moves, with a two-player limit. Public relays are for casual play; do not send sensitive information.
 
-```bash
+## Audio
+
+Choose from seven official BLEACH OST recordings in the main menu, in-game Options, or the Kill Gallery. Music streams through YouTube’s official embedded player; if a browser or region blocks playback, use **Player** or the official YouTube link. The selection and music mute preference are saved on the device. Combat samples are bundled locally and have separate attack, impact, and death cues for each piece; music ducks during battles.
+
+## Verify and deploy
+
+```sh
+npm test
+npm run build
+```
+
+GitHub Actions checks the current Arena branch. Vercel can deploy the static `dist/` output with the Vite preset; the site and audio do not require a server or credentials. The room relay is external.
+
+For browser checks, install Chromium with `npx playwright install chromium`, start the dev server, and run `npm run test:browser`. `CHROMIUM_PATH` can point to an existing Chromium executable.
+
+See [CREDITS.md](CREDITS.md) for music licensing and attribution.
+
+## Android app (APK)
+
+The same build is wrapped with Capacitor and shipped as an installable APK:
+
+- **Download:** [latest release](https://github.com/hadj99/chess-war/releases/latest) → `battle-chess-3d-v1.0.0.apk`
+- On your phone, open the APK and tap **Install** (allow "Install unknown apps" for your browser/files app if asked).
+- Everything — board, pieces, bot, room codes, bundled audio — is inside the APK, so it also works offline. Online rooms still need internet.
+- Web version: https://chess-war-red.vercel.app — on Android Chrome you can also use **⋮ → Add to home screen**.
+
+Build it yourself (Node 22+, JDK 17/21, Android SDK or Android Studio):
+
+```sh
 npm ci
-npm run android:apk   # builds web + syncs Capacitor + assembles a debug APK
-# APK lands at: android/app/build/outputs/apk/debug/app-debug.apk
+npm run android:apk   # web build + cap sync + gradle assembleDebug
+# APK: android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Or open the native project directly:
+Opening the native project: `npm run cap:open`. After changing web code, run `npm run cap:sync` before building.
 
-```bash
-npm run cap:open      # opens android/ in Android Studio
+### Releases
+
+`.github/workflows/android.yml` builds the APK on every push (artifact) and, when a
+`v*` tag is pushed, attaches the APK to a new GitHub Release automatically.
+
+```sh
+git tag v1.0.0 && git push origin v1.0.0
 ```
-
-The `android/` folder is generated with Capacitor (`npx cap add android`) and is
-committed to the repo. After changing web code, run `npm run cap:sync` to copy
-the fresh web build into the app before building.
-
-### How releases work
-
-Pushing a tag like `v1.0.0` triggers the **Android APK** GitHub Actions workflow
-(`.github/workflows/android.yml`), which builds the APK and publishes it as a
-GitHub Release asset. Every push also builds an APK artifact (Actions → Artifacts)
-so you can grab a test build without cutting a release.
-
-## Tech
-
-React + Vite + Tailwind, Three.js for the 3D board/pieces/effects, chess.js for
-rules, a small custom engine (Web Worker, with a main-thread fallback for WebViews
-that block workers) for the bot, and Capacitor to wrap the exact same web build
-as a native Android app. All sound is synthesized with WebAudio — no asset files.

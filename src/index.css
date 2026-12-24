@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@import "@fontsource/cinzel/latin-500.css";
+@import "@fontsource/cinzel/latin-700.css";
+@import "@fontsource/cinzel/latin-900.css";
 
 html,
 body {
