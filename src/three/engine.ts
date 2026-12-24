@@ -381,7 +381,7 @@ export class Engine {
     this.fit();
   }
   /** Speed up whatever is animating right now. */
-  skip() { this.speed = 7; }
+  skip() { this.speed = 12; }
 
   /** Move a keyboard cursor relative to what is on screen. */
   step(sq: string, key: "up" | "down" | "left" | "right") {
@@ -495,6 +495,9 @@ export class Engine {
     const dir = vpos.clone().sub(a.root.position).setY(0).normalize();
     const heading = Math.atan2(dir.x, dir.z);
     const spot = vpos.clone().addScaledVector(dir, -strikeDistance[a.type]);
+    const cleanup = () => {
+      fx.dimTarget = 0; this.cineWTarget = 0; this.follow = null; this.lift = 0; sfx.duck(false);
+    };
 
     if (this.cinematic) {
       const side = new THREE.Vector3(dir.z, 0, -dir.x);
@@ -502,7 +505,7 @@ export class Engine {
       if (side.dot(camDir) < 0) side.negate();
       const look = vpos.clone().lerp(spot, 0.5).setY(0.75);
       const view = side.multiplyScalar(0.75).addScaledVector(camDir, 0.65).normalize();
-      const d = 5.2 * Math.max(1, Math.min(1.9, 0.95 / this.camera.aspect));
+      const d = 5.8 * Math.max(1, Math.min(2.1, 1 / this.camera.aspect));
       this.cineLook.copy(look);
       this.cinePos.copy(look).addScaledVector(view, d).add(new THREE.Vector3(0, d * 0.52, 0));
       this.cineWTarget = 1;
@@ -511,28 +514,28 @@ export class Engine {
 
     const ctxDone: { death?: Promise<void> } = {};
     const ctx: KillCtx = { fx, a, v, dir, heading, vpos, impact: () => { ctxDone.death ??= deaths[v.type](ctx); } };
-
-    await Promise.all([this.turnTo(a, heading), this.turnTo(v, heading + Math.PI)]);
-    sfx.draw();
-    fx.flash(a.root.position.clone().setY(1.6), 0xffffff, 10, 0.4);
-    fx.shockwave(a.root.position, a.glow.color.getHex(), 0.9, 0.5);
-    await Promise.all([equip(fx, a, true), equip(fx, v, true)]);
-    // the defender raises its guard
-    void fx.tween(0.35, (t) => { v.armR.rotation.x = -0.3 - t * 0.9; v.armL.rotation.x = -0.3 - t * 1.1; });
-    await this.travel(a, spot, 0.3);
-    await attacks[a.type](ctx);
-    ctx.impact();
-    await ctxDone.death;
-    this.removePiece(v);
-    fx.dimTarget = 0;
-    this.cineWTarget = 0;
-    this.follow = null;
-    a.body.position.set(0, 0, 0);
-    a.body.rotation.set(0, 0, 0);
-    a.root.scale.setScalar(1);
-    await equip(fx, a, false);
-    await this.travel(a, dest);
-    await this.turnTo(a, restHeading(a.type, a.color));
+    sfx.duck(true); sfx.battle();
+    try {
+      await Promise.all([this.turnTo(a, heading), this.turnTo(v, heading + Math.PI)]);
+      sfx.draw();
+      fx.flash(a.root.position.clone().setY(1.6), 0xffffff, 10, 0.4);
+      fx.shockwave(a.root.position, a.glow.color.getHex(), 0.9, 0.5);
+      await Promise.all([equip(fx, a, true), equip(fx, v, true)]);
+      // The defender raises its guard; settle it before the death starts so it cannot overwrite the hit reaction.
+      await fx.tween(0.25, (t) => { v.armR.rotation.x = -0.3 - t * 0.9; v.armL.rotation.x = -0.3 - t * 1.1; });
+      await this.travel(a, spot, 0.3);
+      await attacks[a.type](ctx);
+      ctx.impact();
+      await ctxDone.death;
+      this.removePiece(v);
+      cleanup();
+      a.body.position.set(0, 0, 0);
+      a.body.rotation.set(0, 0, 0);
+      a.root.scale.setScalar(1);
+      await equip(fx, a, false);
+      await this.travel(a, dest);
+      await this.turnTo(a, restHeading(a.type, a.color));
+    } finally { cleanup(); }
   }
 
   async animateMove(m: EngineMove) {
@@ -588,11 +591,11 @@ export class Engine {
   private loop = (now: number) => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
-    const real = Math.min(0.05, Math.max(0, (now - this.last) / 1000));
+    const real = Math.min(0.15, Math.max(0, (now - this.last) / 1000));
     this.last = now;
     this.time += real;
-    // several sub-steps while skipping keeps physics stable
-    const total = real * this.speed * this.fx.slow;
+    // Several sub-steps keep physics stable; skipping deliberately bypasses slow motion.
+    const total = real * this.speed * (this.speed > 1 ? 1 : this.fx.slow);
     const steps = Math.max(1, Math.ceil(total / 0.04));
     for (let i = 0; i < steps; i++) this.fx.update(total / steps, real / steps);
 

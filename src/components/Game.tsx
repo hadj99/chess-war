@@ -4,11 +4,12 @@ import BotWorker from "../game/ai.worker?worker&inline";
 import { BOT_LEVELS, type LevelConfig } from "../game/ai";
 import { LEVELS, PIECES, store, type Color, type PieceType } from "../game/info";
 import { sfx } from "../audio";
+import { roomLink, type RoomClient, type RoomView } from "../game/room";
 import type { Engine, Highlights, Placement } from "../three/engine";
 import { BattleBanner, Btn, Guide, Modal, Panel, Stage, type Device } from "./ui";
 import { cn } from "../utils/cn";
 
-export type GameConfig = { mode: "bot" | "local"; level: number; playerColor: Color; startScore: number };
+export type GameConfig = { mode: "bot" | "local" | "online"; level: number; playerColor: Color; startScore: number };
 type Scores = Record<Color, number>;
 type Over = { title: string; sub: string; won: boolean; bonus: number };
 
@@ -32,14 +33,16 @@ function threatenedPieces(c: Chess, color: Color) {
     .map((p) => p.square);
 }
 
-export function Game({ config, device, onExit, onNext }: {
+export function Game({ config, device, onExit, onNext, room }: {
   config: GameConfig;
   device: Device;
   onExit: () => void;
   onNext: (cfg: GameConfig) => void;
+  room?: RoomClient;
 }) {
   const { mode, level, playerColor, startScore } = config;
   const bot = mode === "bot";
+  const online = mode === "online";
   const phone = device === "phone";
   const chess = useRef(new Chess()).current;
   const engine = useRef<Engine | null>(null);
@@ -64,16 +67,21 @@ export function Game({ config, device, onExit, onNext }: {
   const [guide, setGuide] = useState(false);
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(true);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(sfx.isMuted);
+  const [musicMuted, setMusicMuted] = useState(sfx.isMusicMuted);
   const [cinematic, setCinematic] = useState(true);
   const [autoRotate, setAutoRotate] = useState(true);
+  const [roomView, setRoomView] = useState<RoomView | null>(() => room?.view ?? null);
+  const [pending, setPending] = useState(false);
+  const generation = useRef(room?.view.snapshot?.generation ?? 0);
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
 
   const turn = chess.turn() as Color;
-  const myTurn = !bot || turn === playerColor;
-  const canAct = !busy && !over && myTurn && !promo;
-  const viewColor: Color = bot ? playerColor : autoRotate ? turn : "w";
+  const myTurn = mode === "local" || turn === playerColor;
+  const connected = !online || (!!roomView?.hostOnline && !!roomView?.guestOnline && !roomView.snapshot?.closed);
+  const canAct = !busy && !over && myTurn && !promo && connected && !pending;
+  const viewColor: Color = bot || online ? playerColor : autoRotate ? turn : "w";
   const multiplier = bot ? 1 + (level - 1) * 0.25 : 1;
   const myScore = scores[playerColor];
 
@@ -82,7 +90,14 @@ export function Game({ config, device, onExit, onNext }: {
     return () => worker.current?.terminate();
   }, []);
 
-  useEffect(() => { if (bot) store.setHighScore(myScore); else store.setHighScore(Math.max(scores.w, scores.b)); }, [bot, myScore, scores]);
+  useEffect(() => { if (online) return; if (bot) store.setHighScore(myScore); else store.setHighScore(Math.max(scores.w, scores.b)); }, [bot, online, myScore, scores]);
+  useEffect(() => room?.subscribe(setRoomView), [room]);
+  useEffect(() => {
+    if (!pending || !online) return;
+    const timer = setTimeout(() => setPending(false), 7500);
+    return () => clearTimeout(timer);
+  }, [pending, online]);
+  useEffect(() => { if (roomView?.error) setPending(false); }, [roomView?.error]);
 
   const ask = useCallback((fen: string, cfg: LevelConfig) => new Promise<{ from: string; to: string; promotion?: string } | null>((resolve) => {
     const w = worker.current!;
@@ -101,7 +116,8 @@ export function Game({ config, device, onExit, onNext }: {
   const play = async (from: string, to: string, promotion?: string) => {
     const e = engine.current;
     if (!e || busyRef.current) return;
-    const res = chess.move({ from, to, promotion });
+    let res;
+    try { res = chess.move({ from, to, promotion }); } catch { return; }
     setBusyBoth(true);
     setSelected(null);
     setHint(null);
@@ -127,12 +143,12 @@ export function Game({ config, device, onExit, onNext }: {
         await e.execute(attacker, king);
         setBanner(null);
       }
-      const won = !bot || mover === playerColor;
+      const won = mode === "local" || mover === playerColor;
       const bonus = won ? Math.round((1000 + Math.max(0, 60 - chess.moveNumber()) * 20) * multiplier) : 0;
       gain += bonus;
       if (won) { sfx.fanfare(); if (bot) store.unlock(level + 1); } else sfx.lose();
       setOver({
-        title: bot ? (won ? "Victory!" : "Defeat") : `${colorName(mover)} wins!`,
+        title: mode === "local" ? `${colorName(mover)} wins!` : won ? "Victory!" : "Defeat",
         sub: won ? "Checkmate. The enemy King has fallen." : "Your King was executed. Try again!",
         won, bonus,
       });
@@ -143,7 +159,7 @@ export function Game({ config, device, onExit, onNext }: {
       setShowOver(true);
     } else {
       if (chess.isCheck()) sfx.check();
-      if (!bot && autoRotateRef.current) e.setSide(chess.turn() as Color);
+      if (mode === "local" && autoRotateRef.current) e.setSide(chess.turn() as Color);
     }
     if (counts && gain) setScores((s) => ({ ...s, [mover]: s[mover] + Math.round(gain * (res.captured || res.promotion ? multiplier : 1)) }));
     setBusyBoth(false);
@@ -151,6 +167,21 @@ export function Game({ config, device, onExit, onNext }: {
   };
   const playRef = useRef(play);
   playRef.current = play;
+
+  useEffect(() => {
+    if (!room || !ready || busyRef.current || !roomView?.snapshot || roomView.snapshot.closed) return;
+    const state = roomView.snapshot;
+    if (generation.current !== state.generation) {
+      generation.current = state.generation;
+      chess.reset(); scoreStack.current = []; setScores({ w: 0, b: 0 }); setOver(null); setShowOver(false); setSelected(null); setHint(null); setBanner(null); setPending(false);
+      engine.current?.setPosition(placements(chess)); setVersion((v) => v + 1); return;
+    }
+    const history = chess.history().length;
+    if (state.moves.length <= history) return;
+    if (pending) setPending(false);
+    const next = state.moves[history];
+    void playRef.current(next.from, next.to, next.promotion);
+  }, [room, roomView?.snapshot, ready, busy, pending, chess]);
 
   // bot turn
   useEffect(() => {
@@ -170,6 +201,7 @@ export function Game({ config, device, onExit, onNext }: {
       const moves = chess.moves({ square: selected as Square, verbose: true }).filter((m) => m.to === sq);
       if (moves.length) {
         if (moves[0].promotion) setPromo({ from: selected, to: sq });
+        else if (online) { setPending(true); setSelected(null); room?.move({ from: selected, to: sq }); }
         else void play(selected, sq);
         return;
       }
@@ -180,7 +212,7 @@ export function Game({ config, device, onExit, onNext }: {
   };
 
   const askHint = async () => {
-    if (!canAct || hinting) return;
+    if (!canAct || hinting || online) return;
     setHinting(true);
     const fen = chess.fen();
     const m = await ask(fen, BOT_LEVELS[5]);
@@ -197,17 +229,18 @@ export function Game({ config, device, onExit, onNext }: {
     setVersion((v) => v + 1);
   };
 
-  const canUndo = !busy && !promo && (myTurn || !!over) && chess.history({ verbose: true }).some((m) => !bot || m.color === playerColor);
+  const canUndo = !online && !busy && !promo && (myTurn || !!over) && chess.history({ verbose: true }).some((m) => !bot || m.color === playerColor);
   const undo = () => {
     if (!canUndo) return;
     let s: Scores | undefined;
     do { chess.undo(); s = scoreStack.current.pop(); } while (bot && chess.turn() !== playerColor && chess.history().length);
     if (s) setScores(s);
     reload();
-    if (!bot && autoRotate) engine.current?.setSide(chess.turn() as Color);
+    if (mode === "local" && autoRotate) engine.current?.setSide(chess.turn() as Color);
   };
 
-  const restart = () => onNext({ ...config });
+  const restart = () => { if (online) { if (room?.role === "host" || over) room?.reset(); } else onNext({ ...config }); };
+  const promote = (t: string) => { if (!promo) return; const move = promo; setPromo(null); if (online) { setPending(true); room?.move({ ...move, promotion: t }); } else void play(move.from, move.to, t); };
 
   const toggleMute = () => { sfx.setMuted(!muted); setMuted(!muted); };
 
@@ -216,7 +249,7 @@ export function Game({ config, device, onExit, onNext }: {
     const e = engine.current;
     if (!e || ev.ctrlKey || ev.metaKey) return;
     if (promo) {
-      if ("qrbn".includes(k) && k.length === 1) { setPromo(null); void play(promo.from, promo.to, k); }
+      if ("qrbn".includes(k) && k.length === 1) promote(k);
       if (k === "escape") setPromo(null);
       return;
     }
@@ -279,7 +312,7 @@ export function Game({ config, device, onExit, onNext }: {
     e.cinematic = cinematic;
     e.setPosition(placements(chess));
     e.setSide(viewColor);
-    e.intro();
+    if (!online) e.intro();
     setReady((r) => r + 1);
   };
 
@@ -289,7 +322,9 @@ export function Game({ config, device, onExit, onNext }: {
   let coach: { title: string; text: string };
   if (over) coach = { title: over.title, text: over.sub };
   else if (busy) coach = banner ? { title: "⚔ Battle!", text: `${PIECES[banner.a].weapon} vs ${PIECES[banner.v].name}` } : { title: "Moving…", text: "" };
-  else if (!myTurn) coach = { title: `${LEVELS[level - 1].name} is thinking…`, text: "Watch which of your pieces it attacks." };
+  else if (online && !connected) coach = { title: roomView?.snapshot?.closed ? "Host left the room" : "Connection interrupted", text: roomView?.error || "Waiting for your friend to reconnect. Keep this screen open." };
+  else if (pending) coach = { title: "Sending move…", text: "Waiting for the room to confirm it." };
+  else if (!myTurn) coach = bot ? { title: `${LEVELS[level - 1].name} is thinking…`, text: "Watch which of your pieces it attacks." } : { title: "Friend’s turn", text: "Watch their move, then plan your next attack." };
   else if (coachPiece) coach = { title: `${PIECES[coachPiece.type].icon} ${PIECES[coachPiece.type].name}${selected ? ` on ${selected}` : ""}`, text: `${PIECES[coachPiece.type].how} ${selected && !chess.moves({ square: selected as Square }).length ? "It has no legal moves right now." : ""}` };
   else if (hint) coach = { title: "💡 Hint", text: `Try moving ${PIECES[chess.get(hint.from as Square)?.type ?? "p"].name} from ${hint.from} to ${hint.to}.` };
   else if (chess.isCheck()) coach = { title: "⚠ Check!", text: "Your King is attacked. Move it, block the attack, or capture the attacker." };
@@ -301,7 +336,7 @@ export function Game({ config, device, onExit, onNext }: {
   const playerCard = (c: Color) => (
     <div className={cn("flex-1 rounded-xl border px-3 py-1.5 transition", turn === c && !over ? "border-amber-300 bg-amber-300/15 shadow-[0_0_18px_rgba(252,211,77,0.25)]" : "border-white/10 bg-white/5")}>
       <div className="flex items-center justify-between gap-2 text-xs font-bold">
-        <span className="truncate">{c === "w" ? "⚪" : "⚫"} {bot ? (c === playerColor ? "You" : LEVELS[level - 1].name) : colorName(c)}</span>
+        <span className="truncate">{c === "w" ? "⚪" : "⚫"} {bot ? (c === playerColor ? "You" : LEVELS[level - 1].name) : online ? (c === playerColor ? "You" : "Friend") : colorName(c)}</span>
         <span className="font-title text-base text-amber-200">{bot && c !== playerColor ? "—" : scores[c]}</span>
       </div>
       <div className="h-5 truncate text-sm leading-5 text-stone-300">{captured(c).join("")}</div>
@@ -310,14 +345,15 @@ export function Game({ config, device, onExit, onNext }: {
 
   const title = (
     <div className="min-w-0">
-      <div className="font-title truncate text-sm font-black tracking-wide text-amber-200 sm:text-lg">{bot ? `Level ${level} · ${LEVELS[level - 1].name}` : "1 vs 1 Duel"}</div>
-      <div className="text-[11px] text-stone-400">Best score {store.highScore()}</div>
+      <div className="font-title truncate text-sm font-black tracking-wide text-amber-200 sm:text-lg">{bot ? `Level ${level} · ${LEVELS[level - 1].name}` : online ? "Online Duel" : "1 vs 1 Duel"}</div>
+      <div className="text-[11px] text-stone-400">{online ? `Room ${room?.code ?? ""} · ${connected ? "Connected" : "Reconnecting"}` : `Best score ${store.highScore()}`}</div>
     </div>
   );
 
   const stage = (
     <div className="relative min-h-0 min-w-0 flex-1">
       <Stage className="absolute inset-0" options={{ mobile: phone, onSquare: click }} onReady={onReady} />
+      <span className="sr-only" aria-live="polite" data-testid="move-history">{chess.history().join(" ")}</span>
       {banner && <BattleBanner attacker={banner.a} victim={banner.v} finisher={banner.finisher} onSkip={() => engine.current?.skip()} />}
       {!banner && !busy && chess.isCheck() && !over && <div className="pulse-check font-title pointer-events-none absolute inset-x-0 top-3 text-center text-2xl font-black text-red-400">CHECK!</div>}
       {over && !showOver && !banner && (
@@ -352,7 +388,7 @@ export function Game({ config, device, onExit, onNext }: {
             {coachBox}
             <div className="grid grid-cols-6 gap-1 landscape:grid-cols-2">
               {([
-                ["💡", "Hint", askHint, !canAct || hinting],
+                ["💡", "Hint", askHint, !canAct || hinting || online],
                 ["↶", "Undo", undo, !canUndo],
                 ["⟲", "Left", () => engine.current?.rotateBy(-Math.PI / 4), false],
                 ["⟳", "Right", () => engine.current?.rotateBy(Math.PI / 4), false],
@@ -375,7 +411,7 @@ export function Game({ config, device, onExit, onNext }: {
             <div className="flex flex-col gap-2">{playerCard(other(viewColor))}{playerCard(viewColor)}</div>
             {coachBox}
             <div className="grid grid-cols-2 gap-2">
-              <Btn variant="gold" disabled={!canAct || hinting} onClick={() => void askHint()}>{hinting ? "Thinking…" : "💡 Hint (H)"}</Btn>
+              <Btn variant="gold" disabled={!canAct || hinting || online} onClick={() => void askHint()}>{hinting ? "Thinking…" : "💡 Hint (H)"}</Btn>
               <Btn disabled={!canUndo} onClick={undo}>↶ Undo (U)</Btn>
               <Btn onClick={() => engine.current?.toggleTop()}>👁 View (V)</Btn>
               <Btn onClick={() => engine.current?.resetView(viewColor)}>🎯 Reset (C)</Btn>
@@ -400,7 +436,7 @@ export function Game({ config, device, onExit, onNext }: {
           <h2 className="font-title text-center text-xl text-amber-200">Promote your Pawn</h2>
           <div className="mt-3 grid grid-cols-4 gap-2">
             {(["q", "r", "b", "n"] as const).map((t) => (
-              <Btn key={t} className="flex flex-col items-center" onClick={() => { setPromo(null); void play(promo.from, promo.to, t); }}>
+              <Btn key={t} className="flex flex-col items-center" onClick={() => promote(t)}>
                 <span className="text-4xl">{PIECES[t].icon}</span>{PIECES[t].name}
               </Btn>
             ))}
@@ -415,11 +451,13 @@ export function Game({ config, device, onExit, onNext }: {
           <div className="flex flex-col gap-2">
             <Btn onClick={() => setHelp(!help)}>🎓 Beginner help: {help ? "On" : "Off"}</Btn>
             <Btn onClick={toggleMute}>{muted ? "🔇 Sound: Off" : "🔊 Sound: On"}</Btn>
+            <Btn onClick={() => { sfx.setMusicMuted(!musicMuted); setMusicMuted(!musicMuted); }}>{musicMuted ? "🎵 Music: Off" : "🎵 Music: On"}</Btn>
             <Btn onClick={() => { setCinematic(!cinematic); if (engine.current) engine.current.cinematic = !cinematic; }}>🎬 Kill camera: {cinematic ? "On" : "Off"}</Btn>
-            {!bot && (
+            {mode === "local" && (
               <Btn onClick={() => { setAutoRotate(!autoRotate); engine.current?.setSide(!autoRotate ? turn : "w"); }}>🔄 Turn board each move: {autoRotate ? "On" : "Off"}</Btn>
             )}
-            <Btn onClick={restart}>♻ Restart</Btn>
+            {online && <Btn onClick={() => { if (room) void navigator.clipboard?.writeText(roomLink(room.code)).catch(() => {}); }}>🔗 Copy room link</Btn>}
+            <Btn disabled={online && room?.role !== "host" && !over} onClick={restart}>{online && room?.role !== "host" ? "♻ Request rematch" : "♻ Restart"}</Btn>
             <Btn variant="danger" onClick={onExit}>🏠 Main menu</Btn>
             <Btn variant="gold" onClick={() => setMenu(false)}>Resume</Btn>
           </div>
@@ -440,7 +478,7 @@ export function Game({ config, device, onExit, onNext }: {
               {bot && over.won && level < LEVELS.length && (
                 <Btn variant="gold" onClick={() => onNext({ ...config, level: level + 1, startScore: myScore })}>Next level: {LEVELS[level].name} ➜</Btn>
               )}
-              <Btn onClick={() => onNext({ ...config, startScore: bot ? config.startScore : 0 })}>♻ Play again</Btn>
+              <Btn onClick={() => { if (online) { room?.reset(); setShowOver(false); } else onNext({ ...config, startScore: bot ? config.startScore : 0 }); }}>♻ {online && room?.role !== "host" ? "Request rematch" : "Play again"}</Btn>
               <div className="grid grid-cols-2 gap-2">
                 <Btn onClick={() => setShowOver(false)}>View board</Btn>
                 <Btn onClick={onExit}>🏠 Menu</Btn>

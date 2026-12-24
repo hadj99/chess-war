@@ -67,10 +67,11 @@ const clang = (c: KillCtx, p: THREE.Vector3, n = 24) => {
 
 const flinch = (c: KillCtx, amount: number) => {
   const b = c.v.body;
+  const x = b.rotation.x, z = b.position.z;
   return c.fx.tween(0.22, (t) => {
     const k = Math.sin(t * Math.PI);
-    b.rotation.x = -k * amount;
-    b.position.z = -k * amount * 0.4;
+    b.rotation.x = x - k * amount;
+    b.position.z = z - k * amount * 0.4;
   }, ease.linear);
 };
 
@@ -253,6 +254,7 @@ export const attacks: Record<PieceType, (c: KillCtx) => Promise<void>> = {
     }, ease.linear);
     fx.scene.remove(ball);
     ball.geometry.dispose();
+    (ball.material as THREE.Material).dispose();
     sfx.boom();
     c.impact();
     fx.shake(0.45);
@@ -406,7 +408,7 @@ export const deaths: Record<PieceType, (c: KillCtx) => Promise<void>> = {
       v.root.position.y += Math.sin(t * Math.PI) * 0.9;
       v.body.quaternion.setFromAxisAngle(axis, t * 1.57);
       v.lower.rotation.y = t * 22;
-    }, ease.linear);
+    }, ease.out);
     sfx.move();
     fx.dust(to, 25);
     await jump(fx, v.root, to.clone().addScaledVector(dir, 0.2), 0.22, 0.3);
@@ -470,6 +472,8 @@ export const deaths: Record<PieceType, (c: KillCtx) => Promise<void>> = {
     }, ease.linear);
     fx.burst(soul.position, 0xffffff, 60, { speed: 2.5, gravity: 0, life: 0.8 });
     fx.scene.remove(soul);
+    soul.geometry.dispose();
+    (soul.material as THREE.Material).dispose();
     v.root.visible = false;
   },
 
@@ -486,7 +490,7 @@ export const deaths: Record<PieceType, (c: KillCtx) => Promise<void>> = {
     sfx.boom();
     fx.shake(0.25);
     for (let layer = 4; layer >= 0; layer--) {
-      chunks(fx, at(p, p.y + layer * 0.13), dir, layer % 2 ? v.main : v.accent.clone(), brickGeo, layer % 2 ? 9 : 3, 0.08, 1.7);
+      chunks(fx, at(p, p.y + layer * 0.13), dir, layer % 2 ? v.main : v.accent, brickGeo, layer % 2 ? 9 : 3, 0.08, 1.7);
       if (layer % 2 === 0) chunks(fx, at(p, p.y + layer * 0.13), dir, v.main, brickGeo, 4, 0.08, 1.4);
       v.lower.scale.y = layer / 5 + 0.001;
       fx.dust(p, 18);
@@ -524,6 +528,7 @@ export const deaths: Record<PieceType, (c: KillCtx) => Promise<void>> = {
     if (v.crown) detach(fx, v.crown, dir.clone().multiplyScalar(0.7).add(V(rnd(0.5), 4.5, rnd(0.5))), 6, 2.6, 0.08);
     const shard = v.main.clone();
     chunks(fx, p, dir, shard, shardGeo, Math.round(55 * fx.quality) + 10, 1.3, 2.8);
+    void fx.wait(3.2).then(() => shard.dispose());
     fx.burst(at(p, 0.8), 0xcdefff, 90, { speed: 4.5, size: 0.1, life: 1 });
     fx.flash(at(p, 1), 0x9fdcff, 30, 0.5);
     v.root.visible = false;
