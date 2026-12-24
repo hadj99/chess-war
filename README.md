@@ -20,7 +20,7 @@ npm test
 npm run build
 ```
 
-GitHub Actions deploys the current Arena branch to GitHub Pages. The workflow enables Pages if necessary and publishes `dist/`. The site and audio are static; the room relay is external and does not require a server or credentials.
+GitHub Actions checks the current Arena branch. Vercel can deploy the static `dist/` output with the Vite preset; the site and audio do not require a server or credentials. The room relay is external.
 
 For browser checks, install Chromium with `npx playwright install chromium`, start the dev server, and run `npm run test:browser`. `CHROMIUM_PATH` can point to an existing Chromium executable.
 
