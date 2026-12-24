@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Battle Chess 3D</string>
+    <string name="title_activity_main">Battle Chess 3D</string>
+    <string name="package_name">com.battlechess.app</string>
+    <string name="custom_url_scheme">com.battlechess.app</string>
+</resources>

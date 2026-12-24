@@ -1,0 +1,16 @@
+{
+  "name": "Battle Chess 3D",
+  "short_name": "Battle Chess",
+  "description": "Every capture is a battle. Play vs the bot or a friend in 3D.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0b0916",
+  "theme_color": "#0b0916",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

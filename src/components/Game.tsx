@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Chess, type Square } from "chess.js";
 import BotWorker from "../game/ai.worker?worker&inline";
-import { BOT_LEVELS, type LevelConfig } from "../game/ai";
+import { BOT_LEVELS, findBestMove, type LevelConfig } from "../game/ai";
 import { LEVELS, PIECES, store, type Color, type PieceType } from "../game/info";
 import { sfx } from "../audio";
 import type { Engine, Highlights, Placement } from "../three/engine";
@@ -78,23 +78,36 @@ export function Game({ config, device, onExit, onNext }: {
   const myScore = scores[playerColor];
 
   useEffect(() => {
-    worker.current = new BotWorker();
+    // Web Workers can be unavailable in some WebViews (e.g. older Android).
+    // Fall back to computing on the main thread in `ask` if this fails.
+    try {
+      worker.current = new BotWorker();
+    } catch {
+      worker.current = null;
+    }
     return () => worker.current?.terminate();
   }, []);
 
   useEffect(() => { if (bot) store.setHighScore(myScore); else store.setHighScore(Math.max(scores.w, scores.b)); }, [bot, myScore, scores]);
 
-  const ask = useCallback((fen: string, cfg: LevelConfig) => new Promise<{ from: string; to: string; promotion?: string } | null>((resolve) => {
-    const w = worker.current!;
-    const id = ++reqId.current;
-    const on = (e: MessageEvent) => {
-      if (e.data.id !== id) return;
-      w.removeEventListener("message", on);
-      resolve(e.data.move);
-    };
-    w.addEventListener("message", on);
-    w.postMessage({ id, fen, cfg });
-  }), []);
+  const ask = useCallback(async (fen: string, cfg: LevelConfig) => {
+    const w = worker.current;
+    if (!w) {
+      // Main-thread fallback (same engine, just without the worker).
+      await new Promise((r) => setTimeout(r, 30));
+      return findBestMove(fen, cfg);
+    }
+    return new Promise<{ from: string; to: string; promotion?: string } | null>((resolve) => {
+      const id = ++reqId.current;
+      const on = (e: MessageEvent) => {
+        if (e.data.id !== id) return;
+        w.removeEventListener("message", on);
+        resolve(e.data.move);
+      };
+      w.addEventListener("message", on);
+      w.postMessage({ id, fen, cfg });
+    });
+  }, []);
 
   const setBusyBoth = (b: boolean) => { busyRef.current = b; setBusy(b); };
 
