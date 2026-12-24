@@ -9,12 +9,16 @@ on:
 permissions:
   contents: write
 
+env:
+  ANDROID_HOME: /usr/local/lib/android/sdk
+  ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -22,14 +26,19 @@ jobs:
           node-version: "22"
           cache: "npm"
 
-      - name: Setup Java 17
-        uses: actions/setup-java@v4
+      - name: Setup Java 21
+        uses: actions/setup-java@v5
         with:
           distribution: "temurin"
-          java-version: "17"
+          java-version: "21"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Show Android SDK
+        run: |
+          echo "sdk root: $ANDROID_HOME"
+          ls "$ANDROID_HOME" || echo "no sdk at $ANDROID_HOME"
+          ls "$ANDROID_HOME/platforms" || true
+          ls "$ANDROID_HOME/build-tools" || true
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
       - name: Install dependencies
         run: npm ci
@@ -40,12 +49,11 @@ jobs:
       - name: Sync Capacitor (Android)
         run: npx cap sync android
 
-      - name: Make gradlew executable
-        run: chmod +x android/gradlew
-
       - name: Build debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
       - name: Rename APK
         run: |
@@ -78,7 +86,7 @@ jobs:
 
             ### What's inside
             - Full 3D battle chess: bot levels (Peasant → Dragon King), 1 vs 1 local duel, hints, undo, kill gallery
-            - Same code as the web site — scores and unlocked levels are saved on the device
-            - Works offline (the whole game is bundled in the APK)
+            - Same code as the web site — high scores and unlocked levels are saved on the device
+            - Works offline (the whole game is bundled inside the APK)
 
             Web version: https://chess-war-red.vercel.app
