@@ -198,22 +198,22 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
       const why = chess.isStalemate() ? "Stalemate" : chess.isThreefoldRepetition() ? "Threefold repetition" : chess.isInsufficientMaterial() ? "Not enough material" : "50-move rule";
       setOver({ title: "Draw", sub: why, won: false, bonus: 0 });
       setShowOver(true);
-    } else if (noDraw && !online && chess.isStalemate()) {
-      // Nobody can move: keep the battle going — the side with nothing but a
-      // king left is finished, otherwise the turn is simply passed.
+    } else if (noDraw && chess.isStalemate()) {
+      // No draws: the side that cannot move loses the turn. Offline we simply
+      // hand the move over; online the position has to end decisively.
       const stuck = chess.turn() as Color;
       const army = placements(chess).filter((p) => p.color === stuck && p.type !== "k").length;
-      if (army === 0) {
+      if (army > 0 && !online) {
+        passTurn();
+      } else {
         const winner = other(stuck);
         setOver({
           title: mode === "local" ? `${colorName(winner)} wins!` : winner === playerColor ? "Victory!" : "Defeat",
-          sub: "No moves left — the lone King is finished.",
+          sub: army === 0 ? "No moves left — the lone King is finished." : "No moves left — the trapped side loses.",
           won: mode === "local" || winner === playerColor,
           bonus: 0,
         });
         setShowOver(true);
-      } else {
-        passTurn();
       }
     } else {
       if (chess.isCheck() && spoilers) sfx.check();
