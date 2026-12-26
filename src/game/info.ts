@@ -24,6 +24,8 @@ export const LEVELS = [
 ];
 
 const read = (k: string) => { try { return Number(localStorage.getItem(k)) || 0; } catch { return 0; } };
+const readFlag = (k: string, dflt: boolean) => { try { const v = localStorage.getItem(k); return v === null ? dflt : v === "1"; } catch { return dflt; } };
+const writeFlag = (k: string, v: boolean) => { try { localStorage.setItem(k, v ? "1" : "0"); } catch { /* storage unavailable */ } };
 const write = (k: string, v: number) => { try { localStorage.setItem(k, String(v)); } catch { /* storage unavailable */ } };
 
 export const store = {
@@ -31,4 +33,7 @@ export const store = {
   setHighScore: (v: number) => { if (v > read("bc-high")) write("bc-high", v); },
   unlocked: () => Math.max(1, read("bc-unlocked")),
   unlock: (l: number) => { if (l > read("bc-unlocked")) write("bc-unlocked", Math.min(l, LEVELS.length)); },
+  /** Check / danger warnings. Off = the game never warns you (or your opponent) that a check is coming. */
+  spoilers: () => readFlag("bc-spoilers", true),
+  setSpoilers: (v: boolean) => writeFlag("bc-spoilers", v),
 };

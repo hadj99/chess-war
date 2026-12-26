@@ -108,6 +108,9 @@ export class Engine {
   private camBase = new THREE.Vector3();
   private camLook = new THREE.Vector3();
   private paused = false;
+  private sizeW = 0;
+  private sizeH = 0;
+  private started = false;
   cinematic = true;
 
   constructor(private container: HTMLElement, private opts: EngineOptions) {
@@ -148,6 +151,7 @@ export class Engine {
     el.addEventListener("pointerup", this.onUp);
     el.addEventListener("pointercancel", this.onCancel);
     el.addEventListener("wheel", this.onWheel, { passive: false });
+    this.started = true;
     this.raf = requestAnimationFrame(this.loop);
   }
 
@@ -268,13 +272,20 @@ export class Engine {
   }
 
   private resize() {
-    const w = this.container.clientWidth || 1, h = this.container.clientHeight || 1;
+    const w = Math.max(1, Math.round(this.container.clientWidth));
+    const h = Math.max(1, Math.round(this.container.clientHeight));
+    // A 1px layout wobble (text changing height, safe-area, ...) must never
+    // reallocate the drawing buffer: that is what showed up as a black flash.
+    if (w === this.sizeW && h === this.sizeH) return;
+    this.sizeW = w;
+    this.sizeH = h;
     this.renderer.setSize(w, h, false);
     this.composer?.setPixelRatio(this.renderer.getPixelRatio());
     this.composer?.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.fit();
+    this.draw(); // paint straight away instead of leaving a cleared frame
   }
 
   /** Find the closest camera distance that still shows the whole board. */
@@ -656,9 +667,14 @@ export class Engine {
     }
     pa.needsUpdate = true;
 
+    this.draw();
+  };
+
+  private draw() {
+    if (this.disposed || !this.started) return;
     if (this.composer) this.composer.render();
     else this.renderer.render(this.scene, this.camera);
-  };
+  }
 
   /** Stop drawing while the app/tab is hidden (saves battery, avoids WebGL glitches on resume). */
   setPaused(paused: boolean) {
@@ -667,6 +683,7 @@ export class Engine {
     cancelAnimationFrame(this.raf);
     if (paused) return;
     this.last = performance.now();
+    this.started = true;
     this.raf = requestAnimationFrame(this.loop);
   }
 

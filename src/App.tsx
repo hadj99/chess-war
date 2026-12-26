@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Game, type GameConfig } from "./components/Game";
 import { Gallery } from "./components/Gallery";
+import { Tutorial } from "./components/Tutorial";
 import { MusicControls, MusicPlayer } from "./components/MusicControls";
 import { Btn, Guide, Panel, Stage, type Device } from "./components/ui";
 import { LEVELS, store, type Color } from "./game/info";
@@ -10,15 +11,17 @@ import { RoomClient, cleanCode, roomCode, roomLink, savedRoomRole, validCode, ty
 import type { Engine } from "./three/engine";
 import { cn } from "./utils/cn";
 
-type Screen = "menu" | "game" | "gallery";
+type Screen = "device" | "menu" | "game" | "gallery" | "tutorial";
 
 const startPosition = () => new Chess().board().flat().filter((p) => p !== null).map((p) => ({ square: p.square, type: p.type, color: p.color }));
 const queryCode = () => cleanCode(new URLSearchParams(window.location.search).get("room") || "");
 const nativeApp = () => {
   const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
-  return !!cap?.isNativePlatform?.();
+  if (cap?.isNativePlatform?.()) return true;
+  // Fallback for the packaged app: Capacitor serves the bundle from https://localhost.
+  return window.location.protocol === "https:" && window.location.hostname === "localhost";
 };
-/** No more "PC or phone?" question: guess from the device, remember the answer. */
+/** The installed app is always on a phone, so it never asks. */
 const detectDevice = (): Device => {
   if (nativeApp()) return "phone";
   try {
@@ -31,7 +34,8 @@ const detectDevice = (): Device => {
 };
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>("menu");
+  // In the Android app we already know it is a phone: skip the "PC or phone?" screen.
+  const [screen, setScreen] = useState<Screen>(() => (nativeApp() || validCode(queryCode()) ? "menu" : "device"));
   const [device, setDevice] = useState<Device>(detectDevice);
   const [mode, setMode] = useState<"bot" | "local" | "online">(() => validCode(queryCode()) ? "online" : "bot");
   const [level, setLevel] = useState(() => store.unlocked());
@@ -114,6 +118,7 @@ export default function App() {
 
   if (screen === "game" && config) return <><Game key={gameKey} config={config} device={device} onExit={exit} onNext={start} room={room ?? undefined} /><MusicPlayer /></>;
   if (screen === "gallery") return <><Gallery device={device} onExit={exit} /><MusicPlayer /></>;
+  if (screen === "tutorial") return <><Tutorial device={device} onExit={() => setScreen("menu")} onPlay={() => start({ mode: "bot", level: 1, playerColor: "w", startScore: 0 })} /><MusicPlayer /></>;
 
   const unlocked = store.unlocked();
 
@@ -128,6 +133,30 @@ export default function App() {
             <h1 className="font-title title-glow text-5xl font-black sm:text-6xl">BATTLE CHESS</h1>
           </header>
 
+          {screen === "device" ? (
+            <div className="pop w-full">
+              <h2 className="mb-3 text-center text-lg font-semibold">How are you playing?</h2>
+              <div className="grid grid-cols-2 gap-3">
+                {([
+                  ["phone", "📱", "Phone", "Big buttons · tap, drag & pinch"],
+                  ["pc", "🖥️", "PC", "Side panel · mouse & keyboard"],
+                ] as const).map(([d, icon, name, desc]) => (
+                  <button
+                    key={d}
+                    onClick={() => { sfx.unlock(); sfx.select(); setDevice(d); setScreen("menu"); }}
+                    className={cn(
+                      "rounded-2xl border-2 bg-[#14101f]/85 p-5 text-center transition hover:-translate-y-1 hover:border-amber-300 active:scale-95",
+                      detectDevice() === d ? "border-amber-300/70" : "border-white/10",
+                    )}
+                  >
+                    <div className="text-6xl">{icon}</div>
+                    <div className="font-title mt-2 text-2xl font-bold text-amber-200">{name}</div>
+                    <div className="mt-1 text-xs text-stone-300">{desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ) : (
           <Panel className="pop w-full p-4">
               <div className="grid grid-cols-3 gap-2">
                 <Btn variant={mode === "bot" ? "gold" : "ghost"} className="py-3" onClick={() => selectMode("bot")}>🤖 1 vs Bot</Btn>
@@ -183,17 +212,21 @@ export default function App() {
                 </div>
               )}
 
-              {mode !== "online" && <Btn variant="gold" className="font-title mt-4 w-full py-3 text-xl" onClick={() => start({ mode, level, playerColor: mode === "bot" ? color : "w", startScore: 0 })}>
+              <Btn variant="gold" className="font-title mt-3 w-full py-3 text-xl" onClick={() => start({ mode, level, playerColor: mode === "bot" ? color : "w", startScore: 0 })}>
                 START BATTLE
-              </Btn>}
-              <div className="mt-2 grid grid-cols-3 gap-2">
+              </Btn>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <Btn onClick={() => setScreen("tutorial")}>🎓 Tutorial</Btn>
                 <Btn onClick={() => setScreen("gallery")}>💀 Kill Gallery</Btn>
-                <Btn onClick={() => setGuide(true)}>❓ Learn</Btn>
+              </div>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <Btn onClick={() => setGuide(true)}>❓ Quick guide</Btn>
                 <Btn onClick={toggleDevice}>{device === "phone" ? "📱 Phone" : "🖥️ PC"}</Btn>
               </div>
               <div className="mt-3"><MusicControls compact /></div>
               <div className="mt-2 text-center text-xs text-stone-500">High score: {store.highScore()}</div>
           </Panel>
+          )}
         </div>
       </div>
       {guide && <Guide device={device} onClose={() => setGuide(false)} />}

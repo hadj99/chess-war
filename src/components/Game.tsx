@@ -69,6 +69,7 @@ export function Game({ config, device, onExit, onNext, room }: {
   const [menu, setMenu] = useState(false);
   const [help, setHelp] = useState(true);
   const [muted, setMuted] = useState(sfx.isMuted);
+  const [spoilers, setSpoilers] = useState(store.spoilers);
   const [cinematic, setCinematic] = useState(true);
   const [autoRotate, setAutoRotate] = useState(true);
   const [roomView, setRoomView] = useState<RoomView | null>(() => room?.view ?? null);
@@ -87,8 +88,8 @@ export function Game({ config, device, onExit, onNext, room }: {
   // Threats only change when the board does (version), not on every tap — keeps
   // the phone from recomputing a full attack map while you drag across the board.
   const threatened = useMemo(
-    () => (help && myTurn && !over && !busy ? threatenedPieces(chess, turn) : []),
-    [version, help, myTurn, over, busy, turn, chess],
+    () => (help && spoilers && myTurn && !over && !busy ? threatenedPieces(chess, turn) : []),
+    [version, help, spoilers, myTurn, over, busy, turn, chess],
   );
 
   useEffect(() => {
@@ -177,7 +178,7 @@ export function Game({ config, device, onExit, onNext, room }: {
       setOver({ title: "Draw", sub: why, won: false, bonus: 0 });
       setShowOver(true);
     } else {
-      if (chess.isCheck()) sfx.check();
+      if (chess.isCheck() && spoilers) sfx.check();
       if (mode === "local" && autoRotateRef.current) e.setSide(chess.turn() as Color);
     }
     if (counts && gain) setScores((s) => ({ ...s, [mover]: s[mover] + Math.round(gain * (res.captured || res.promotion ? multiplier : 1)) }));
@@ -313,7 +314,7 @@ export function Game({ config, device, onExit, onNext, room }: {
     const h: Highlights = { cursor: busy ? null : cursor };
     if (!busy) {
       h.last = last && !over ? { from: last.from, to: last.to } : null;
-      h.check = chess.isCheck() && !over ? findKing(chess, turn) : null;
+      h.check = spoilers && chess.isCheck() && !over ? findKing(chess, turn) : null;
       h.selected = selected;
       h.hint = hint;
       if (help && myTurn && !over) h.threatened = threatened;
@@ -324,7 +325,7 @@ export function Game({ config, device, onExit, onNext, room }: {
       }
     }
     e.setHighlights(h);
-  }, [chess, version, ready, busy, selected, cursor, hint, help, over, myTurn, turn, threatened]);
+  }, [chess, version, ready, busy, selected, cursor, hint, help, over, myTurn, turn, threatened, spoilers]);
 
   const onReady = (e: Engine) => {
     engine.current = e;
@@ -346,7 +347,7 @@ export function Game({ config, device, onExit, onNext, room }: {
   else if (!myTurn) coach = bot ? { title: `${LEVELS[level - 1].name} is thinking…`, text: "Watch which of your pieces it attacks." } : { title: "Friend’s turn", text: "Watch their move, then plan your next attack." };
   else if (coachPiece) coach = { title: `${PIECES[coachPiece.type].icon} ${PIECES[coachPiece.type].name}${selected ? ` on ${selected}` : ""}`, text: `${PIECES[coachPiece.type].how} ${selected && !chess.moves({ square: selected as Square }).length ? "It has no legal moves right now." : ""}` };
   else if (hint) coach = { title: "💡 Hint", text: `Try moving ${PIECES[chess.get(hint.from as Square)?.type ?? "p"].name} from ${hint.from} to ${hint.to}.` };
-  else if (chess.isCheck()) coach = { title: "⚠ Check!", text: "Your King is attacked. Move it, block the attack, or capture the attacker." };
+  else if (spoilers && chess.isCheck()) coach = { title: "⚠ Check!", text: "Your King is attacked. Move it, block the attack, or capture the attacker." };
   else if (threatened.length) coach = { title: "Danger!", text: "Pieces with an orange diamond can be taken. Move or defend them." };
   else coach = { title: "Your move", text: chess.history().length < 8 ? "Fight for the center and bring out Knights and Bishops." : "Tap a piece to see where it can go. Look for red targets!" };
 
@@ -374,7 +375,7 @@ export function Game({ config, device, onExit, onNext, room }: {
       <Stage className="absolute inset-0" options={{ mobile: phone, onSquare: click }} onReady={onReady} />
       <span className="sr-only" aria-live="polite" data-testid="move-history">{chess.history().join(" ")}</span>
       {banner && <BattleBanner attacker={banner.a} victim={banner.v} finisher={banner.finisher} onSkip={() => engine.current?.skip()} />}
-      {!banner && !busy && chess.isCheck() && !over && <div className="pulse-check font-title pointer-events-none absolute inset-x-0 top-3 text-center text-2xl font-black text-red-400">CHECK!</div>}
+      {spoilers && !banner && !busy && chess.isCheck() && !over && <div className="pulse-check font-title pointer-events-none absolute inset-x-0 top-3 text-center text-2xl font-black text-red-400">CHECK!</div>}
       {over && !showOver && !banner && (
         <Btn variant="gold" className="absolute bottom-4 left-1/2 -translate-x-1/2" onClick={() => setShowOver(true)}>Show result</Btn>
       )}
@@ -382,8 +383,8 @@ export function Game({ config, device, onExit, onNext, room }: {
   );
 
   const coachBox = (
-    <Panel className={cn(phone && "rounded-xl p-2")}>
-      <div className="text-sm font-bold text-emerald-300">{coach.title}</div>
+    <Panel className={cn(phone && "flex h-[4.75rem] shrink-0 flex-col justify-center overflow-hidden rounded-xl p-2")}>
+      <div className="truncate text-sm font-bold text-emerald-300">{coach.title}</div>
       {help && <div className={cn("text-xs leading-snug text-stone-300", phone && "line-clamp-2 min-h-8")}>{coach.text}</div>}
     </Panel>
   );
@@ -469,6 +470,12 @@ export function Game({ config, device, onExit, onNext, room }: {
           <h2 className="font-title mb-3 text-center text-xl text-amber-200">Options</h2>
           <div className="flex flex-col gap-2">
             <Btn onClick={() => setHelp(!help)}>🎓 Beginner help: {help ? "On" : "Off"}</Btn>
+            <Btn
+              onClick={() => { const next = !spoilers; setSpoilers(next); store.setSpoilers(next); if (!next) { setHint(null); } }}
+              title="When off, nobody is warned that a check or a dangerous attack is coming"
+            >
+              ⚠️ Check warnings: {spoilers ? "On" : "Off"}
+            </Btn>
             <Btn onClick={toggleMute}>{muted ? "🔇 Sound: Off" : "🔊 Sound: On"}</Btn>
             <MusicControls compact />
             <Btn onClick={() => { setCinematic(!cinematic); if (engine.current) engine.current.cinematic = !cinematic; }}>🎬 Kill camera: {cinematic ? "On" : "Off"}</Btn>

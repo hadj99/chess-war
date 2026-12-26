@@ -34,7 +34,7 @@ See [CREDITS.md](CREDITS.md) for music licensing and attribution.
 
 The same build is wrapped with Capacitor and shipped as an installable APK:
 
-- **Download:** [latest release](https://github.com/hadj99/chess-war/releases/latest) → `battle-chess-3d-v1.0.1.apk`
+- **Download:** [latest release](https://github.com/hadj99/chess-war/releases/latest) → `battle-chess-3d-v1.0.2.apk`
 - On your phone, open the APK and tap **Install** (allow "Install unknown apps" for your browser/files app if asked).
 - Everything — board, pieces, bot, room codes, bundled audio — is inside the APK, so it also works offline. Online rooms still need internet.
 - No "PC or phone?" screen: the app always opens in the phone layout, and the website picks it automatically from the device.
