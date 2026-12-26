@@ -30,11 +30,20 @@ For browser checks, install Chromium with `npx playwright install chromium`, sta
 
 See [CREDITS.md](CREDITS.md) for music licensing and attribution.
 
+## Community features
+
+- **Friends** — share your friend code, add each other once, then see who is online and invite them to your room again and again.
+- **Chat** — a room chat for the two players and anyone watching.
+- **Spectating** — open a room code read-only (or tap 👀 on a friend's name) to watch their live match.
+- **No draws** — on by default: no stalemate/50-move/threefold draw ends the game; play continues until checkmate, or until a side left with only its King cannot move.
+- **Your own music** — paste any YouTube link in the music box and it becomes a selectable track.
+- **Themes** — 6 boards, 5 worlds, 6 piece sets, switchable live from the menu or the in-game Options.
+
 ## Android app (APK)
 
 The same build is wrapped with Capacitor and shipped as an installable APK:
 
-- **Download:** [latest release](https://github.com/hadj99/chess-war/releases/latest) → `battle-chess-3d-v1.0.2.apk`
+- **Download:** [latest release](https://github.com/hadj99/chess-war/releases/latest) → `battle-chess-3d-v1.1.0.apk`
 - On your phone, open the APK and tap **Install** (allow "Install unknown apps" for your browser/files app if asked).
 - Everything — board, pieces, bot, room codes, bundled audio — is inside the APK, so it also works offline. Online rooms still need internet.
 - No "PC or phone?" screen: the app always opens in the phone layout, and the website picks it automatically from the device.

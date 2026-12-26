@@ -8,6 +8,8 @@ import { roomLink, type RoomClient, type RoomView } from "../game/room";
 import type { Engine, Highlights, Placement } from "../three/engine";
 import { MusicControls } from "./MusicControls";
 import { BattleBanner, Btn, Guide, Modal, Panel, Stage, type Device } from "./ui";
+import { ThemePicker } from "./ThemePicker";
+import type { Theme } from "../game/themes";
 import { cn } from "../utils/cn";
 
 export type GameConfig = { mode: "bot" | "local" | "online"; level: number; playerColor: Color; startScore: number };
@@ -34,17 +36,22 @@ function threatenedPieces(c: Chess, color: Color) {
     .map((p) => p.square);
 }
 
-export function Game({ config, device, onExit, onNext, room }: {
+export function Game({ config, device, theme, onThemeChange, onExit, onNext, room, spectator, playerName }: {
   config: GameConfig;
   device: Device;
+  theme: Theme;
+  onThemeChange: (t: Theme) => void;
   onExit: () => void;
   onNext: (cfg: GameConfig) => void;
   room?: RoomClient;
+  spectator?: boolean;
+  playerName?: string;
 }) {
   const { mode, level, playerColor, startScore } = config;
   const bot = mode === "bot";
   const online = mode === "online";
   const phone = device === "phone";
+  const watching = !!spectator;
   const chess = useRef(new Chess()).current;
   const engine = useRef<Engine | null>(null);
   const worker = useRef<Worker | null>(null);
@@ -74,14 +81,17 @@ export function Game({ config, device, onExit, onNext, room }: {
   const [autoRotate, setAutoRotate] = useState(true);
   const [roomView, setRoomView] = useState<RoomView | null>(() => room?.view ?? null);
   const [pending, setPending] = useState(false);
+  const [noDraw, setNoDraw] = useState(store.noDraw);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [draft, setDraft] = useState("");
   const generation = useRef(room?.view.snapshot?.generation ?? 0);
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
 
   const turn = chess.turn() as Color;
   const myTurn = mode === "local" || turn === playerColor;
-  const connected = !online || (!!roomView?.hostOnline && !!roomView?.guestOnline && !roomView.snapshot?.closed);
-  const canAct = !busy && !over && myTurn && !promo && connected && !pending;
+  const connected = watching ? !!roomView?.snapshot : !online || (!!roomView?.hostOnline && !!roomView?.guestOnline && !roomView.snapshot?.closed);
+  const canAct = !watching && !busy && !over && myTurn && !promo && connected && !pending;
   const viewColor: Color = bot || online ? playerColor : autoRotate ? turn : "w";
   const multiplier = bot ? 1 + (level - 1) * 0.25 : 1;
   const myScore = scores[playerColor];
@@ -103,6 +113,7 @@ export function Game({ config, device, onExit, onNext, room }: {
     return () => worker.current?.terminate();
   }, []);
 
+  useEffect(() => { engine.current?.applyTheme(theme); }, [theme]);
   useEffect(() => { if (online) return; if (bot) store.setHighScore(myScore); else store.setHighScore(Math.max(scores.w, scores.b)); }, [bot, online, myScore, scores]);
   useEffect(() => room?.subscribe(setRoomView), [room]);
   useEffect(() => {
@@ -132,6 +143,16 @@ export function Game({ config, device, onExit, onNext, room }: {
   }, []);
 
   const setBusyBoth = (b: boolean) => { busyRef.current = b; setBusy(b); };
+
+  /** Stalemate with no draws on: hand the move to the other side. */
+  const passTurn = () => {
+    const parts = chess.fen().split(" ");
+    parts[1] = parts[1] === "w" ? "b" : "w";
+    parts[3] = "-";
+    try { chess.load(parts.join(" ")); } catch { /* ignore */ }
+    engine.current?.setPosition(placements(chess));
+    setVersion((v) => v + 1);
+  };
 
   const play = async (from: string, to: string, promotion?: string) => {
     const e = engine.current;
@@ -173,10 +194,27 @@ export function Game({ config, device, onExit, onNext, room }: {
         won, bonus,
       });
       setTimeout(() => setShowOver(true), 700);
-    } else if (chess.isDraw()) {
+    } else if (chess.isDraw() && !noDraw) {
       const why = chess.isStalemate() ? "Stalemate" : chess.isThreefoldRepetition() ? "Threefold repetition" : chess.isInsufficientMaterial() ? "Not enough material" : "50-move rule";
       setOver({ title: "Draw", sub: why, won: false, bonus: 0 });
       setShowOver(true);
+    } else if (noDraw && !online && chess.isStalemate()) {
+      // Nobody can move: keep the battle going — the side with nothing but a
+      // king left is finished, otherwise the turn is simply passed.
+      const stuck = chess.turn() as Color;
+      const army = placements(chess).filter((p) => p.color === stuck && p.type !== "k").length;
+      if (army === 0) {
+        const winner = other(stuck);
+        setOver({
+          title: mode === "local" ? `${colorName(winner)} wins!` : winner === playerColor ? "Victory!" : "Defeat",
+          sub: "No moves left — the lone King is finished.",
+          won: mode === "local" || winner === playerColor,
+          bonus: 0,
+        });
+        setShowOver(true);
+      } else {
+        passTurn();
+      }
     } else {
       if (chess.isCheck() && spoilers) sfx.check();
       if (mode === "local" && autoRotateRef.current) e.setSide(chess.turn() as Color);
@@ -264,6 +302,13 @@ export function Game({ config, device, onExit, onNext, room }: {
 
   const toggleMute = () => { sfx.setMuted(!muted); setMuted(!muted); };
 
+  const sendChat = () => {
+    const text = draft.trim();
+    if (!text || !room) return;
+    room.say(text, playerName ?? "Player");
+    setDraft("");
+  };
+
   const onKey = (ev: KeyboardEvent) => {
     const k = ev.key.toLowerCase();
     const e = engine.current;
@@ -329,6 +374,7 @@ export function Game({ config, device, onExit, onNext, room }: {
 
   const onReady = (e: Engine) => {
     engine.current = e;
+    e.applyTheme(theme);
     e.cinematic = cinematic;
     e.setPosition(placements(chess));
     e.setSide(viewColor);
@@ -376,6 +422,49 @@ export function Game({ config, device, onExit, onNext, room }: {
       <span className="sr-only" aria-live="polite" data-testid="move-history">{chess.history().join(" ")}</span>
       {banner && <BattleBanner attacker={banner.a} victim={banner.v} finisher={banner.finisher} onSkip={() => engine.current?.skip()} />}
       {spoilers && !banner && !busy && chess.isCheck() && !over && <div className="pulse-check font-title pointer-events-none absolute inset-x-0 top-3 text-center text-2xl font-black text-red-400">CHECK!</div>}
+      {watching && (
+        <div className="pointer-events-none absolute left-2 top-2 z-20 rounded-lg border border-cyan-300/40 bg-black/70 px-2 py-1 text-[11px] font-bold text-cyan-200">
+          👀 Watching {room?.code ?? ""}
+        </div>
+      )}
+      {online && room && (
+        <div className="absolute inset-x-2 bottom-2 z-30 flex flex-col items-end gap-1">
+          {chatOpen && (
+            <div className="w-full rounded-xl border border-amber-200/25 bg-[#14101f]/95 p-2 shadow-2xl">
+              <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-stone-400">
+                <span>💬 Room chat</span>
+                <button onClick={() => setChatOpen(false)} className="text-stone-400 hover:text-amber-200">✕</button>
+              </div>
+              <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
+                {(roomView?.chat ?? []).length === 0 && <div className="py-2 text-center text-[11px] text-stone-500">Say hello 👋</div>}
+                {(roomView?.chat ?? []).map((m) => (
+                  <div key={m.id} className={cn("rounded-lg px-2 py-1 text-[11px]", m.player === room.playerId ? "bg-amber-300/15 text-amber-100" : "bg-white/5 text-stone-200")}>
+                    <span className="font-bold text-amber-200/90">{m.name}: </span>{m.text}
+                  </div>
+                ))}
+              </div>
+              <form onSubmit={(e) => { e.preventDefault(); sendChat(); }} className="mt-1 flex gap-1">
+                <input
+                  aria-label="Chat message"
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                  maxLength={240}
+                  placeholder="Message…"
+                  className="min-w-0 flex-1 rounded-lg border border-white/15 bg-black/45 px-2 py-1 text-xs text-amber-50 outline-none placeholder:text-stone-500 focus:border-amber-300"
+                />
+                <Btn type="submit" disabled={!draft.trim()}>Send</Btn>
+              </form>
+            </div>
+          )}
+          <button
+            onClick={() => setChatOpen((o) => !o)}
+            aria-label="Room chat"
+            className="rounded-full border border-amber-200/40 bg-black/70 px-3 py-2 text-sm font-bold text-amber-100 shadow-lg active:scale-95"
+          >
+            💬{(roomView?.chat ?? []).length > 0 && !chatOpen ? ` ${roomView?.chat.length}` : ""}
+          </button>
+        </div>
+      )}
       {over && !showOver && !banner && (
         <Btn variant="gold" className="absolute bottom-4 left-1/2 -translate-x-1/2" onClick={() => setShowOver(true)}>Show result</Btn>
       )}
@@ -479,6 +568,12 @@ export function Game({ config, device, onExit, onNext, room }: {
             <Btn onClick={toggleMute}>{muted ? "🔇 Sound: Off" : "🔊 Sound: On"}</Btn>
             <MusicControls compact />
             <Btn onClick={() => { setCinematic(!cinematic); if (engine.current) engine.current.cinematic = !cinematic; }}>🎬 Kill camera: {cinematic ? "On" : "Off"}</Btn>
+            <Btn onClick={() => { const next = !noDraw; setNoDraw(next); store.setNoDraw(next); }}>🚫 No draws: {noDraw ? "On" : "Off"}</Btn>
+            {online && <Btn onClick={() => setChatOpen((o) => !o)}>💬 Chat</Btn>}
+            <div className="rounded-xl border border-white/10 bg-black/25 p-2">
+              <div className="mb-1 text-[10px] font-bold uppercase tracking-widest text-stone-400">🎨 Board, world & pieces</div>
+              <ThemePicker theme={theme} onChange={onThemeChange} compact />
+            </div>
             {mode === "local" && (
               <Btn onClick={() => { setAutoRotate(!autoRotate); engine.current?.setSide(!autoRotate ? turn : "w"); }}>🔄 Turn board each move: {autoRotate ? "On" : "Off"}</Btn>
             )}

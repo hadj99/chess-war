@@ -2,10 +2,11 @@ import { Chess } from "chess.js";
 import { MqttTransport } from "./mqtt";
 
 export type RoomMove = { from: string; to: string; promotion?: string };
-export type RoomRole = "host" | "guest";
+export type RoomRole = "host" | "guest" | "spectator";
 export type RoomStatus = "connecting" | "connected" | "reconnecting" | "offline";
 export type RoomSnapshot = { room: string; host: string; guest: string | null; revision: number; generation: number; moves: RoomMove[]; updated: number; guestOnline: boolean; closed?: boolean };
-export type RoomView = { snapshot: RoomSnapshot | null; status: RoomStatus; hostOnline: boolean; guestOnline: boolean; error: string | null };
+export type ChatMessage = { id: string; player: string; name: string; text: string; at: number };
+export type RoomView = { snapshot: RoomSnapshot | null; status: RoomStatus; hostOnline: boolean; guestOnline: boolean; error: string | null; viewers: number; chat: ChatMessage[] };
 
 type Command = { type: string; room: string; player: string; id?: string; move?: RoomMove };
 const relays = ["wss://mqtt.eclipseprojects.io:443/mqtt", "wss://broker.emqx.io:8084/mqtt", "wss://broker.hivemq.com:8884/mqtt"];
@@ -62,13 +63,19 @@ export class RoomClient {
   private closed = false;
   private hostId: string | null = null;
   private retryMove: { id: string; move: RoomMove; until: number; base: number } | null = null;
+  private chat: ChatMessage[] = [];
+  private viewers = new Set<string>();
 
   constructor(code: string, role: RoomRole, urls = relays) {
     this.code = cleanCode(code); this.role = role;
-    const savedId = read(`bc-player:${this.code}:${role}`);
-    this.playerId = savedId || random();
-    write(`bc-player:${this.code}:${role}`, this.playerId);
-    write(`bc-role:${this.code}`, role);
+    if (role === "spectator") {
+      this.playerId = random();
+    } else {
+      const savedId = read(`bc-player:${this.code}:${role}`);
+      this.playerId = savedId || random();
+      write(`bc-player:${this.code}:${role}`, this.playerId);
+      write(`bc-role:${this.code}`, role);
+    }
     if (role === "host") {
       const saved = read(`bc-state:${this.code}`);
       try { const parsed = JSON.parse(saved || "null"); if (validState(parsed) && parsed.host === this.playerId && !parsed.closed) this.state = { ...parsed, guestOnline: false, updated: Date.now() }; } catch { /* corrupt session */ }
@@ -83,7 +90,34 @@ export class RoomClient {
 
   get view(): RoomView {
     const connected = this.status === "connected";
-    return { snapshot: this.state, status: this.status, hostOnline: this.role === "host" ? connected : connected && Date.now() - this.lastHost < presenceTimeout, guestOnline: !!this.state?.guest && (this.role === "guest" ? (this.state.guestOnline && connected) : Date.now() - this.lastGuest < presenceTimeout), error: this.error };
+    const fresh = this.state ? Date.now() - this.state.updated < presenceTimeout : false;
+    if (this.role === "spectator") {
+      return {
+        snapshot: this.state,
+        status: this.status,
+        hostOnline: fresh && !this.state?.closed,
+        guestOnline: !!this.state?.guest && fresh,
+        error: this.state?.closed ? "This match is over." : this.state ? null : "Looking for that match…",
+        viewers: this.viewers.size,
+        chat: this.chat,
+      };
+    }
+    return { snapshot: this.state, status: this.status, hostOnline: this.role === "host" ? connected : connected && Date.now() - this.lastHost < presenceTimeout, guestOnline: !!this.state?.guest && (this.role === "guest" ? (this.state.guestOnline && connected) : Date.now() - this.lastGuest < presenceTimeout), error: this.error, viewers: this.viewers.size, chat: this.chat };
+  }
+
+  /** Chat message to everyone in the room (players and spectators). */
+  say(text: string, name: string) {
+    const clean = text.replace(/\s+/g, " ").trim().slice(0, 240);
+    if (!clean || this.closed) return;
+    const msg: ChatMessage = { id: random(), player: this.playerId, name: name.slice(0, 18) || "Player", text: clean, at: Date.now() };
+    this.pushChat(msg);
+    this.transport.publish(this.topic("chat"), { room: this.code, ...msg });
+  }
+
+  private pushChat(msg: ChatMessage) {
+    if (this.chat.some((m) => m.id === msg.id)) return;
+    this.chat = [...this.chat, msg].slice(-80);
+    this.emit();
   }
 
   subscribe(listener: (view: RoomView) => void) { this.listeners.add(listener); listener(this.view); return () => { this.listeners.delete(listener); }; }
@@ -96,8 +130,9 @@ export class RoomClient {
     this.emit();
   }
   private ready() {
-    if (this.role === "host") this.publish();
-    else this.command("join");
+    if (this.role === "host") { this.publish(); return; }
+    if (this.role === "spectator") { this.transport.publish(this.topic("watch"), { room: this.code, player: this.playerId }); return; }
+    this.command("join");
   }
   private topic(kind: string) { return `${prefix}/${this.code}/${kind}`; }
   private command(type: string, move?: RoomMove, id?: string) {
@@ -119,12 +154,29 @@ export class RoomClient {
     let data: Record<string, unknown>;
     try { const parsed = JSON.parse(raw); if (!parsed || typeof parsed !== "object") return; data = parsed; } catch { return; }
     if (data.room !== this.code) return;
+    if (topic === this.topic("chat")) {
+      const msg = data as unknown as ChatMessage;
+      if (typeof msg.id === "string" && typeof msg.text === "string" && typeof msg.player === "string") {
+        this.pushChat({ id: msg.id, player: msg.player, name: String(msg.name ?? "Player").slice(0, 18), text: String(msg.text).slice(0, 240), at: Number(msg.at) || Date.now() });
+      }
+      return;
+    }
+    if (topic === this.topic("watch") && typeof data.player === "string") {
+      this.viewers.add(data.player);
+      return;
+    }
     if (topic === this.topic("state") && validState(data)) {
       if (this.role === "host") {
         if (data.host === this.playerId && data.generation === this.state?.generation && data.revision > (this.state?.revision ?? -1)) {
           const c = new Chess();
           try { data.moves.forEach((m) => c.move(m)); } catch { return; }
           this.state = data; this.chess = c; this.emit();
+        }
+        return;
+      }
+      if (this.role === "spectator") {
+        if (!this.state || data.generation !== this.state.generation || data.revision > this.state.revision || data.updated >= this.state.updated) {
+          this.state = data; this.hostId = data.host; this.emit();
         }
         return;
       }
@@ -175,6 +227,7 @@ export class RoomClient {
   }
 
   move(move: RoomMove) {
+    if (this.role === "spectator") return;
     if (!isMove(move) || this.state?.closed || this.status !== "connected") return;
     if (this.role === "host") {
       if (this.chess.turn() !== "w") return;
@@ -186,6 +239,7 @@ export class RoomClient {
   }
 
   reset() {
+    if (this.role === "spectator") return;
     if (this.role === "host" && this.state) {
       this.chess = new Chess(); this.state = { ...this.state, moves: [], generation: this.state.generation + 1 }; this.bump(); this.publish();
     } else if (this.role === "guest") this.command("reset", undefined, random());
@@ -193,6 +247,7 @@ export class RoomClient {
 
   private tick() {
     if (this.closed) return;
+    if (this.role === "spectator") { this.emit(); return; }
     if (this.role === "host") {
       if (this.state?.guest && this.state.guestOnline && Date.now() - this.lastGuest > presenceTimeout) { this.state = { ...this.state, guestOnline: false }; this.publish(); }
       else this.publish();
@@ -212,6 +267,7 @@ export class RoomClient {
 
   close(notify = true) {
     if (this.closed) return;
+    if (this.role === "spectator") { this.closed = true; clearInterval(this.interval); this.transport.close(); this.listeners.clear(); return; }
     if (notify && this.role === "host" && this.state) { this.state = { ...this.state, closed: true, updated: Date.now() }; this.bump(); this.transport.publish(this.topic("state"), this.state, true); }
     if (notify && this.role === "guest") this.command("bye");
     this.closed = true; clearInterval(this.interval); this.transport.close(); this.listeners.clear();

@@ -36,4 +36,7 @@ export const store = {
   /** Check / danger warnings. Off = the game never warns you (or your opponent) that a check is coming. */
   spoilers: () => readFlag("bc-spoilers", true),
   setSpoilers: (v: boolean) => writeFlag("bc-spoilers", v),
+  /** No draws: play on until checkmate / until the enemy has nothing left. */
+  noDraw: () => readFlag("bc-nodraw", true),
+  setNoDraw: (v: boolean) => writeFlag("bc-nodraw", v),
 };

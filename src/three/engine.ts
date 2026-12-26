@@ -10,6 +10,7 @@ import type { Color, PieceType } from "../game/info";
 import { ease, Fx } from "./fx";
 import { attacks, deaths, equip, jump, strikeDistance, type KillCtx } from "./kills";
 import { createPiece, mesh, restHeading, type PieceObj } from "./pieces";
+import { BOARD_THEMES, DEFAULT_THEME, PIECE_SETS, WORLD_THEMES, type Theme } from "../game/themes";
 
 export type Placement = { square: string; type: PieceType; color: Color };
 export type EngineMove = { from: string; to: string; piece: PieceType; color: Color; captured?: PieceType; promotion?: PieceType; flags: string };
@@ -65,6 +66,7 @@ function marble(base: string, vein: string, size = 256, anisotropy = 8) {
 
 export type EngineOptions = {
   mobile: boolean;
+  theme?: Theme;
   attract?: boolean; // slowly orbiting menu background
   onSquare?: (sq: string) => void;
 };
@@ -111,10 +113,17 @@ export class Engine {
   private sizeW = 0;
   private sizeH = 0;
   private started = false;
+  private theme: Theme;
+  private tileMats: THREE.MeshStandardMaterial[] = [];
+  private rimMat?: THREE.MeshStandardMaterial;
+  private accentMat?: THREE.MeshStandardMaterial;
+  private stoneMat?: THREE.MeshStandardMaterial;
+  private flameMat?: THREE.MeshBasicMaterial;
   cinematic = true;
 
   constructor(private container: HTMLElement, private opts: EngineOptions) {
     const { mobile } = opts;
+    this.theme = opts.theme ?? DEFAULT_THEME;
     this.elevation = this.defaultElevation();
     this.renderer = new THREE.WebGLRenderer({
       antialias: !mobile, // MSAA is the single most expensive thing on phone GPUs
@@ -163,16 +172,18 @@ export class Engine {
 
   private buildWorld() {
     const s = this.scene;
-    s.background = new THREE.Color(0x0b0916);
-    s.fog = new THREE.Fog(0x0b0916, 22, 48);
+    const world = WORLD_THEMES[this.theme.world];
+    const board = BOARD_THEMES[this.theme.board];
+    s.background = new THREE.Color(world.bg);
+    s.fog = new THREE.Fog(world.fog, 22, 48);
     const pm = new THREE.PMREMGenerator(this.renderer);
     s.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture;
     s.environmentIntensity = 0.38;
     pm.dispose();
 
-    this.hemi = new THREE.HemisphereLight(0xbfd0ff, 0x2a1a10, 0.6);
+    this.hemi = new THREE.HemisphereLight(world.sky, world.ground, 0.6);
     s.add(this.hemi);
-    this.sun = new THREE.DirectionalLight(0xffe9c8, 1.5);
+    this.sun = new THREE.DirectionalLight(world.sun, 1.5);
     this.sun.position.set(5, 11, 4);
     this.sun.castShadow = true;
     const sm = this.opts.mobile ? 1024 : 2048;
@@ -187,11 +198,25 @@ export class Engine {
 
     // tiles
     const tg = new THREE.BoxGeometry(1, 0.2, 1);
+    // The classic "royal" board gets marble textures; other themes are flat colours (also faster).
     const texSize = this.opts.mobile ? 128 : 256;
     const aniso = this.opts.mobile ? 4 : 8;
-    const light = [marble("#d9c8a5", "rgba(130,100,60,0.3)", texSize, aniso), marble("#d3c09b", "rgba(110,80,50,0.3)", texSize, aniso)];
-    const darkT = [marble("#5b3a2c", "rgba(230,190,140,0.18)", texSize, aniso), marble("#533427", "rgba(230,190,140,0.18)", texSize, aniso)];
-    const mats = [light, darkT].map((set) => set.map((map) => new THREE.MeshStandardMaterial({ map, roughness: 0.38, metalness: 0.08 })));
+    const royal = this.theme.board === "royal";
+    const light = royal
+      ? [marble("#d9c8a5", "rgba(130,100,60,0.3)", texSize, aniso), marble("#d3c09b", "rgba(110,80,50,0.3)", texSize, aniso)]
+      : [null, null];
+    const darkT = royal
+      ? [marble("#5b3a2c", "rgba(230,190,140,0.18)", texSize, aniso), marble("#533427", "rgba(230,190,140,0.18)", texSize, aniso)]
+      : [null, null];
+    const mats = [light, darkT].map((set, si) =>
+      set.map((map) => new THREE.MeshStandardMaterial({
+        map: map ?? undefined,
+        color: map ? 0xffffff : (si === 0 ? board.light : board.dark),
+        roughness: si === 0 ? 0.42 : 0.34,
+        metalness: si === 0 ? 0.05 : 0.18,
+      })),
+    );
+    this.tileMats = [...mats[0], ...mats[1]];
     for (let r = 0; r < 8; r++)
       for (let f = 0; f < 8; f++) {
         const isDark = (r + f) % 2 === 0;
@@ -204,8 +229,9 @@ export class Engine {
         s.add(t);
       }
 
-    const wood = new THREE.MeshStandardMaterial({ color: 0x2b160d, roughness: 0.4, metalness: 0.25 });
-    const gold = new THREE.MeshStandardMaterial({ color: 0xc8993a, roughness: 0.3, metalness: 0.95 });
+    const wood = new THREE.MeshStandardMaterial({ color: board.rim, roughness: 0.4, metalness: 0.25 });
+    const gold = new THREE.MeshStandardMaterial({ color: board.accent, roughness: 0.3, metalness: 0.95 });
+    this.rimMat = wood; this.accentMat = gold;
     for (let i = 0; i < 4; i++) {
       const side = new THREE.Group();
       side.rotation.y = (i * Math.PI) / 2;
@@ -236,7 +262,8 @@ export class Engine {
     }
 
     // plinth and floor
-    const stone = new THREE.MeshStandardMaterial({ color: 0x191522, roughness: 0.7, metalness: 0.2 });
+    const stone = new THREE.MeshStandardMaterial({ color: board.floor, roughness: 0.7, metalness: 0.2 });
+    this.stoneMat = stone;
     mesh(new THREE.BoxGeometry(9.6, 0.5, 9.6), stone, 0, -0.56, 0, s);
     mesh(new THREE.CylinderGeometry(11, 11.6, 0.6, 48), stone, 0, -1.12, 0, s);
     for (const r of [7.6, 9.4, 10.6]) {
@@ -247,7 +274,8 @@ export class Engine {
     }
 
     // braziers
-    const flameMat = new THREE.MeshBasicMaterial({ color: 0xff9a2e, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+    const flameMat = new THREE.MeshBasicMaterial({ color: world.flame, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.flameMat = flameMat;
     for (const [x, z] of [[-5.7, -5.7], [5.7, -5.7], [-5.7, 5.7], [5.7, 5.7]]) {
       mesh(new THREE.CylinderGeometry(0.14, 0.26, 1.3, 12), stone, x, -0.18, z, s);
       mesh(new THREE.CylinderGeometry(0.36, 0.18, 0.28, 16), gold, x, 0.55, z, s);
@@ -425,10 +453,64 @@ export class Engine {
 
   private spawn(pl: Placement) {
     const p = createPiece(pl.type, pl.color);
+    this.paintPiece(p);
     p.root.position.copy(squarePos(pl.square));
     this.scene.add(p.root);
     this.pieces.set(pl.square, p);
     return p;
+  }
+
+  /** Recolour a piece from the current piece set. */
+  private paintPiece(p: PieceObj) {
+    const set = PIECE_SETS[this.theme.pieces];
+    const white = p.color === "w";
+    p.main.color.setHex(white ? set.wBody : set.bBody);
+    p.main.roughness = white ? 0.32 : 0.26;
+    p.main.metalness = white ? 0.12 : 0.55;
+    p.main.needsUpdate = true;
+    p.accent.color.setHex(white ? set.wAccent : set.bAccent);
+    p.accent.needsUpdate = true;
+    const glow = white ? set.wGlow : set.bGlow;
+    p.glow.color.setHex(glow);
+    p.glow.emissive.setHex(glow);
+    p.glow.needsUpdate = true;
+  }
+
+  /** Swap board / world / piece theme live, without rebuilding the scene. */
+  applyTheme(theme: Theme) {
+    this.theme = theme;
+    const world = WORLD_THEMES[theme.world];
+    const board = BOARD_THEMES[theme.board];
+    (this.scene.background as THREE.Color | null)?.setHex(world.bg);
+    if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.setHex(world.fog);
+    this.sun.color.setHex(world.sun);
+    this.hemi.color.setHex(world.sky);
+    this.hemi.groundColor.setHex(world.ground);
+    this.flameMat?.color.setHex(world.flame);
+    this.rimMat?.color.setHex(board.rim);
+    this.accentMat?.color.setHex(board.accent);
+    this.stoneMat?.color.setHex(board.floor);
+    const royal = theme.board === "royal";
+    this.tileMats.forEach((m, i) => {
+      const isLight = i < 2;
+      m.map = royal ? m.map : null;
+      m.color.setHex(royal ? 0xffffff : isLight ? board.light : board.dark);
+      m.needsUpdate = true;
+    });
+    if (royal && !this.tileMats[0].map) {
+      // coming back from a flat theme: regenerate the marble maps
+      const texSize = this.opts.mobile ? 128 : 256;
+      const aniso = this.opts.mobile ? 4 : 8;
+      const maps = [
+        marble("#d9c8a5", "rgba(130,100,60,0.3)", texSize, aniso),
+        marble("#d3c09b", "rgba(110,80,50,0.3)", texSize, aniso),
+        marble("#5b3a2c", "rgba(230,190,140,0.18)", texSize, aniso),
+        marble("#533427", "rgba(230,190,140,0.18)", texSize, aniso),
+      ];
+      this.tileMats.forEach((m, i) => { m.map = maps[i]; m.color.setHex(0xffffff); m.needsUpdate = true; });
+    }
+    this.pieces.forEach((p) => this.paintPiece(p));
+    this.draw();
   }
 
   setPosition(list: Placement[]) {

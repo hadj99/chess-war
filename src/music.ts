@@ -1,4 +1,4 @@
-export const BLEACH_TRACKS = [
+export const BLEACH_TRACKS: Track[] = [
   { id: "treachery", title: "Treachery", video: "0kYq-E8BJgU", album: "The DiamondDust Rebellion", mood: "Dark orchestral battle" },
   { id: "number-one", title: "Number One (Vocal)", video: "9xya0oO5WgA", album: "Original Soundtrack 1", mood: "Iconic vocal battle theme" },
   { id: "precipice", title: "On the Precipice of Defeat", video: "KEKx6Yv4OYk", album: "Original Soundtrack 1", mood: "Epic orchestral opening" },
@@ -8,12 +8,61 @@ export const BLEACH_TRACKS = [
   { id: "number-one-instrumental", title: "Number One (Instrumental)", video: "kG4C1VP3YBk", album: "Original Soundtrack 4", mood: "Instrumental battle theme" },
 ] as const;
 
-export type TrackId = typeof BLEACH_TRACKS[number]["id"];
-export type Track = typeof BLEACH_TRACKS[number];
+export type Track = { id: string; title: string; video: string; album: string; mood: string };
+export type TrackId = string;
 export type MusicStatus = "idle" | "loading" | "playing" | "paused" | "blocked" | "error";
 export type MusicState = { trackId: TrackId; muted: boolean; globalMuted: boolean; ducked: boolean; visible: boolean; status: MusicStatus; error: string };
 
-export function getTrack(id: string): Track { return BLEACH_TRACKS.find((t) => t.id === id) ?? BLEACH_TRACKS[0]; }
+// ---- user-added YouTube tracks -------------------------------------------
+const CUSTOM_KEY = "bc-custom-tracks";
+
+export type CustomTrack = Track & { custom: true };
+
+export function customTracks(): CustomTrack[] {
+  try {
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(CUSTOM_KEY);
+    const list = raw ? (JSON.parse(raw) as CustomTrack[]) : [];
+    return Array.isArray(list) ? list.filter((t) => t && typeof t.video === "string" && /^[\w-]{11}$/.test(t.video)) : [];
+  } catch { return []; }
+}
+
+const saveCustom = (list: CustomTrack[]) => {
+  try { if (typeof localStorage !== "undefined") localStorage.setItem(CUSTOM_KEY, JSON.stringify(list.slice(-20))); } catch { /* private mode */ }
+};
+
+/** Accepts a full YouTube link (watch, youtu.be, shorts, embed) or a bare video id. */
+export function parseYouTube(input: string): string | null {
+  const raw = input.trim();
+  if (/^[\w-]{11}$/.test(raw)) return raw;
+  const patterns = [/[?&]v=([\w-]{11})/, /youtu\.be\/([\w-]{11})/, /\/shorts\/([\w-]{11})/, /\/embed\/([\w-]{11})/, /\/live\/([\w-]{11})/];
+  for (const re of patterns) {
+    const m = raw.match(re);
+    if (m) return m[1];
+  }
+  return null;
+}
+
+export function addCustomTrack(input: string, title?: string): { ok: boolean; error?: string; id?: string } {
+  const video = parseYouTube(input);
+  if (!video) return { ok: false, error: "Paste a YouTube link like https://youtu.be/XXXXXXXXXXX" };
+  const list = customTracks();
+  const existing = list.find((t) => t.video === video);
+  if (existing) return { ok: true, id: existing.id };
+  if (list.length >= 20) return { ok: false, error: "You can save 20 links — remove one first." };
+  const id = `custom-${video}`;
+  list.push({ id, video, title: (title || "My track").slice(0, 40), album: "My YouTube link", mood: "Your pick", custom: true });
+  saveCustom(list);
+  return { ok: true, id };
+}
+
+export function removeCustomTrack(id: string) {
+  saveCustom(customTracks().filter((t) => t.id !== id));
+}
+
+export function allTracks(): Track[] { return [...BLEACH_TRACKS, ...customTracks()]; }
+export const isCustom = (id: string) => id.startsWith("custom-");
+
+export function getTrack(id: string): Track { return allTracks().find((t) => t.id === id) ?? BLEACH_TRACKS[0]; }
 export const trackURL = (track: Track) => `https://www.youtube.com/watch?v=${track.video}`;
 
 const TRACK_KEY = "bc-bleach-track";

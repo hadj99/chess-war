@@ -2,16 +2,20 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Chess } from "chess.js";
 import { Game, type GameConfig } from "./components/Game";
 import { Gallery } from "./components/Gallery";
+import { Friends } from "./components/Friends";
+import { ThemePicker } from "./components/ThemePicker";
 import { Tutorial } from "./components/Tutorial";
 import { MusicControls, MusicPlayer } from "./components/MusicControls";
 import { Btn, Guide, Panel, Stage, type Device } from "./components/ui";
 import { LEVELS, store, type Color } from "./game/info";
 import { sfx } from "./audio";
 import { RoomClient, cleanCode, roomCode, roomLink, savedRoomRole, validCode, type RoomRole, type RoomView } from "./game/room";
+import { Social, type SocialView } from "./game/social";
+import { loadTheme, saveTheme, type Theme } from "./game/themes";
 import type { Engine } from "./three/engine";
 import { cn } from "./utils/cn";
 
-type Screen = "device" | "menu" | "game" | "gallery" | "tutorial";
+type Screen = "device" | "menu" | "game" | "gallery" | "tutorial" | "friends";
 
 const startPosition = () => new Chess().board().flat().filter((p) => p !== null).map((p) => ({ square: p.square, type: p.type, color: p.color }));
 const queryCode = () => cleanCode(new URLSearchParams(window.location.search).get("room") || "");
@@ -48,9 +52,15 @@ export default function App() {
   const [code, setCode] = useState(queryCode);
   const [roomError, setRoomError] = useState("");
   const [copied, setCopied] = useState(false);
+  const [theme, setTheme] = useState<Theme>(loadTheme);
+  const [spectating, setSpectating] = useState(false);
+  const [themesOpen, setThemesOpen] = useState(false);
+  const [socialView, setSocialView] = useState<SocialView | null>(null);
   const roomRef = useRef<RoomClient | null>(null);
+  const socialRef = useRef<Social | null>(null);
+  const menuEngine = useRef<Engine | null>(null);
   const exit = useCallback(() => {
-    roomRef.current?.close(); roomRef.current = null; setRoom(null); setRoomView(null);
+    roomRef.current?.close(); roomRef.current = null; setRoom(null); setRoomView(null); setSpectating(false);
     const url = new URL(window.location.href); if (url.searchParams.has("room")) { url.searchParams.delete("room"); window.history.replaceState(null, "", url); }
     setLevel(store.unlocked()); setScreen("menu");
   }, []);
@@ -88,6 +98,30 @@ export default function App() {
     return () => { window.removeEventListener("pointerdown", unlock); window.removeEventListener("keydown", unlock); };
   }, []);
   useEffect(() => room?.subscribe(setRoomView), [room]);
+
+  // friends / presence / invites share the same public relays as the rooms
+  useEffect(() => {
+    const social = new Social();
+    socialRef.current = social;
+    const off = social.subscribe(setSocialView);
+    return () => { off(); social.close(); socialRef.current = null; };
+  }, []);
+  useEffect(() => { socialRef.current?.setRoom(room?.code ?? null); }, [room]);
+
+  const changeTheme = useCallback((next: Theme) => {
+    setTheme(next); saveTheme(next); menuEngine.current?.applyTheme(next);
+  }, []);
+
+  /** Open a room read-only: watch friends play. */
+  const watchRoom = useCallback((code: string) => {
+    const value = cleanCode(code);
+    if (!validCode(value)) return;
+    roomRef.current?.close(false);
+    const next = new RoomClient(value, "spectator");
+    roomRef.current = next; setRoom(next); setRoomView(next.view);
+    setSpectating(true); setMode("online");
+    start({ mode: "online", level: 1, playerColor: "w", startScore: 0 });
+  }, []);
   useEffect(() => {
     if (!room || !roomView?.snapshot?.guest || roomView.snapshot.closed || !roomView.guestOnline || !roomView.hostOnline || screen !== "menu") return;
     if (room.role === "guest" && roomView.snapshot.guest !== room.playerId) return;
@@ -116,7 +150,8 @@ export default function App() {
     });
   };
 
-  if (screen === "game" && config) return <><Game key={gameKey} config={config} device={device} onExit={exit} onNext={start} room={room ?? undefined} /><MusicPlayer /></>;
+  if (screen === "game" && config) return <><Game key={gameKey} config={config} device={device} theme={theme} onThemeChange={changeTheme} onExit={exit} onNext={start} room={room ?? undefined} spectator={spectating} playerName={socialView?.me.name ?? "Player"} /><MusicPlayer /></>;
+  if (screen === "friends" && socialRef.current && socialView) return <><Friends social={socialRef.current} view={socialView} myRoomCode={room && room.role !== "spectator" ? room.code : null} onWatch={watchRoom} onBack={() => setScreen("menu")} /><MusicPlayer /></>;
   if (screen === "gallery") return <><Gallery device={device} onExit={exit} /><MusicPlayer /></>;
   if (screen === "tutorial") return <><Tutorial device={device} onExit={() => setScreen("menu")} onPlay={() => start({ mode: "bot", level: 1, playerColor: "w", startScore: 0 })} /><MusicPlayer /></>;
 
@@ -125,7 +160,7 @@ export default function App() {
   return (
     <>
     <div className="relative h-dvh w-full overflow-hidden bg-[#0b0916] text-amber-50">
-      {mode !== "online" && <Stage className="absolute inset-0" options={{ mobile: device === "phone", attract: true }} onReady={(e: Engine) => e.setPosition(startPosition())} />}
+      {mode !== "online" && <Stage className="absolute inset-0" options={{ mobile: device === "phone", attract: true, theme }} onReady={(e: Engine) => { menuEngine.current = e; e.setPosition(startPosition()); e.applyTheme(theme); }} />}
       <div className="absolute inset-0 overflow-y-auto bg-gradient-to-b from-black/70 via-black/30 to-black/75">
         <div className="mx-auto flex min-h-full w-full max-w-lg flex-col items-center justify-center gap-4 p-4">
           <header className="text-center">
@@ -217,8 +252,19 @@ export default function App() {
               </Btn>
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <Btn onClick={() => setScreen("tutorial")}>🎓 Tutorial</Btn>
-                <Btn onClick={() => setScreen("gallery")}>💀 Kill Gallery</Btn>
+                <Btn onClick={() => setScreen("friends")}>
+                  👥 Friends{(socialView?.invites.length ?? 0) > 0 ? ` (${socialView?.invites.length})` : ""}
+                </Btn>
               </div>
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <Btn onClick={() => setScreen("gallery")}>💀 Kill Gallery</Btn>
+                <Btn onClick={() => { sfx.select(); setThemesOpen((v) => !v); }}>🎨 Themes</Btn>
+              </div>
+              {themesOpen && (
+                <div className="mt-2 rounded-xl border border-white/10 bg-black/25 p-2">
+                  <ThemePicker theme={theme} onChange={changeTheme} compact />
+                </div>
+              )}
               <div className="mt-2 grid grid-cols-2 gap-2">
                 <Btn onClick={() => setGuide(true)}>❓ Quick guide</Btn>
                 <Btn onClick={toggleDevice}>{device === "phone" ? "📱 Phone" : "🖥️ PC"}</Btn>
