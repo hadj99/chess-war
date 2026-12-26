@@ -111,6 +111,12 @@ export class MqttTransport {
     this.ready.forEach((url) => this.subscribeOn(url, topic));
   }
 
+  /** Re-send SUBSCRIBE so a retained message is delivered again. */
+  refresh(topic: string) {
+    this.subscriptions.add(topic);
+    this.ready.forEach((url) => this.subscribeOn(url, topic));
+  }
+
   publish(topic: string, data: unknown, retain = false) {
     const body = [...utf(topic), ...encoder.encode(JSON.stringify(data))];
     this.ready.forEach((url) => this.send(url, packet(retain ? 0x31 : 0x30, body)));

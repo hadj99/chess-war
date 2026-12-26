@@ -1,4 +1,5 @@
 import { MqttTransport } from "./mqtt";
+import { accountTopic, type Account } from "./auth";
 
 /** Friends, presence and duel invites over the same public relays as the rooms. */
 
@@ -31,7 +32,8 @@ export const cleanFriendCode = (code: string) => code.toUpperCase().replace(/[^A
 export const prettyCode = (id: string) => `${id.slice(0, 4)}-${id.slice(4, 8)}`;
 
 export class Social {
-  readonly id: string;
+  private _id: string;
+  private account: Account | null = null;
   private name: string;
   private friends: Friend[] = [];
   private online: Record<string, boolean> = {};
@@ -45,9 +47,13 @@ export class Social {
   private seenInvites = new Set<string>();
   private closed = false;
 
+  get id() { return this._id; }
+  /** The signed-in account, or null when playing as a guest. */
+  get signedIn() { return this.account; }
+
   constructor(urls = relays) {
-    this.id = read("bc-uid") || newId();
-    write("bc-uid", this.id);
+    this._id = read("bc-uid") || newId();
+    write("bc-uid", this._id);
     this.name = read("bc-name") || "Player";
     try {
       const raw = read("bc-friends");
@@ -60,8 +66,8 @@ export class Social {
       onStatus: (connected) => { this.status = connected ? "online" : this.status === "online" ? "connecting" : this.status; this.emit(); },
       onReady: () => {
         this.status = "online";
-        this.transport.subscribe(`${prefix}/presence/${this.id}`);
-        this.transport.subscribe(`${prefix}/inbox/${this.id}`);
+        this.transport.subscribe(`${prefix}/presence/${this._id}`);
+        this.transport.subscribe(`${prefix}/inbox/${this._id}`);
         this.friends.forEach((f) => this.transport.subscribe(`${prefix}/presence/${f.id}`));
         this.beacon();
         this.emit();
@@ -97,15 +103,53 @@ export class Social {
     const clean = name.trim().slice(0, 18);
     if (!clean) return;
     this.name = clean; write("bc-name", clean);
+    if (this.account) {
+      this.account = { ...this.account, name: clean, updated: Date.now() };
+      this.transport.publish(accountTopic(this.account.id), this.account, true);
+    }
     this.beacon(); this.emit();
   }
 
-  private saveFriends() { write("bc-friends", JSON.stringify(this.friends)); }
+  private saveFriends() {
+    write("bc-friends", JSON.stringify(this.friends));
+    if (this.account) {
+      this.account = { ...this.account, friends: this.friends.map((f) => f.id), updated: Date.now() };
+      this.transport.publish(accountTopic(this.account.id), this.account, true);
+    }
+  }
+
+  /**
+   * Sign in (or out) — the identity, the friend list and the friend code all
+   * follow the account, so the app and the web site see the same friends.
+   */
+  attach(account: Account | null) {
+    this.account = account;
+    this.online = {}; this.rooms = {}; this.lastSeen = {}; this.invites = [];
+    if (account) {
+      this._id = account.id;
+      this.name = account.name;
+      this.friends = account.friends.map((id) => ({ id, name: prettyCode(id), since: Date.now() }));
+    } else {
+      this._id = read("bc-uid") || newId();
+      write("bc-uid", this._id);
+      this.name = read("bc-name") || "Player";
+      try {
+        const raw = read("bc-friends");
+        const list = raw ? (JSON.parse(raw) as Friend[]) : [];
+        this.friends = Array.isArray(list) ? list.filter((f) => f && typeof f.id === "string" && typeof f.name === "string").slice(0, 40) : [];
+      } catch { this.friends = []; }
+    }
+    this.transport.subscribe(`${prefix}/presence/${this._id}`);
+    this.transport.subscribe(`${prefix}/inbox/${this._id}`);
+    this.friends.forEach((f) => this.transport.subscribe(`${prefix}/presence/${f.id}`));
+    this.beacon();
+    this.emit();
+  }
 
   addFriend(code: string, name?: string): { ok: boolean; error?: string } {
     const id = cleanFriendCode(code);
     if (id.length < 6) return { ok: false, error: "That friend code looks too short." };
-    if (id === this.id) return { ok: false, error: "That is your own code." };
+    if (id === this._id) return { ok: false, error: "That is your own code." };
     if (this.friends.some((f) => f.id === id)) return { ok: false, error: "Already in your friends." };
     if (this.friends.length >= 40) return { ok: false, error: "Friend list is full." };
     this.friends = [...this.friends, { id, name: (name || prettyCode(id)).slice(0, 18), since: Date.now() }];
@@ -125,8 +169,8 @@ export class Social {
   invite(friendId: string, code: string) {
     this.transport.publish(`${prefix}/inbox/${friendId}`, {
       type: "invite",
-      id: `${this.id}-${Date.now()}`,
-      fromId: this.id,
+      id: `${this._id}-${Date.now()}`,
+      fromId: this._id,
       fromName: this.name,
       code,
       at: Date.now(),
@@ -137,7 +181,7 @@ export class Social {
 
   /** Presence keeps the friends list fresh and tells them which room we are in (for spectating). */
   private beacon() {
-    this.transport.publish(`${prefix}/presence/${this.id}`, { type: "presence", id: this.id, name: this.name, room: this.myRoom, at: Date.now() }, true);
+    this.transport.publish(`${prefix}/presence/${this._id}`, { type: "presence", id: this._id, name: this.name, room: this.myRoom, at: Date.now() }, true);
   }
 
   setRoom(code: string | null) {
@@ -150,7 +194,7 @@ export class Social {
     let data: Record<string, unknown>;
     try { const parsed = JSON.parse(raw); if (!parsed || typeof parsed !== "object") return; data = parsed; } catch { return; }
 
-    if (topic === `${prefix}/inbox/${this.id}` && data.type === "invite") {
+    if (topic === `${prefix}/inbox/${this._id}` && data.type === "invite") {
       const id = String(data.id ?? "");
       if (!id || this.seenInvites.has(id) || typeof data.code !== "string") return;
       this.seenInvites.add(id);
@@ -162,7 +206,7 @@ export class Social {
 
     const presenceId = topic.startsWith(`${prefix}/presence/`) ? topic.slice(`${prefix}/presence/`.length) : null;
     if (!presenceId) return;
-    if (presenceId === this.id) return;
+    if (presenceId === this._id) return;
     const friend = this.friends.find((f) => f.id === presenceId);
     if (!friend) return;
     if (data.type !== "presence" || (data.at && Date.now() - Number(data.at) > 60000)) return;

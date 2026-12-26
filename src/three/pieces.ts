@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Color, PieceType } from "../game/info";
+import type { PieceStyle } from "../game/themes";
 
 export type PieceObj = {
   type: PieceType;
@@ -43,6 +44,7 @@ const cyl = (rt: number, rb: number, h: number, seg = 20) => geo(`c${rt},${rb},$
 const box = (x: number, y: number, z: number, r = 0.015) => geo(`b${x},${y},${z}`, () => new RoundedBoxGeometry(x, y, z, 2, Math.min(r, x / 3, y / 3, z / 3)));
 const torus = (r: number, t: number) => geo(`t${r},${t}`, () => new THREE.TorusGeometry(r, t, 10, 36));
 const cone = (r: number, h: number) => geo(`k${r},${h}`, () => new THREE.ConeGeometry(r, h, 16));
+const octa = (r: number) => geo(`o${r}`, () => new THREE.OctahedronGeometry(r, 0));
 
 export function mesh(g: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, parent?: THREE.Object3D) {
   const o = new THREE.Mesh(g, m);
@@ -85,7 +87,7 @@ function baseProfile(r: number): [number, number][] {
   return [[0, 0], [r, 0], [r + 0.012, 0.03], [r, 0.07], [r - 0.04, 0.085], [r - 0.03, 0.12], [r - 0.07, 0.15]];
 }
 
-export function createPiece(type: PieceType, color: Color): PieceObj {
+export function createPiece(type: PieceType, color: Color, style: PieceStyle = "heroic"): PieceObj {
   const white = color === "w";
   const main = new THREE.MeshStandardMaterial({ color: teamBody(color), roughness: white ? 0.32 : 0.26, metalness: white ? 0.12 : 0.55 });
   const accent = new THREE.MeshStandardMaterial({ color: white ? 0xd9a93c : 0x9a3b2c, roughness: 0.28, metalness: 0.9 });
@@ -286,6 +288,87 @@ export function createPiece(type: PieceType, color: Color): PieceObj {
     tip.scale.z = 0.3;
   }
 
+  // ---------- new physical designs ----------
+  if (style === "spiked") {
+    // bone spikes: a crown of thorns around the base, tusks on the shoulders
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const s = mesh(cone(0.045, 0.3), main, Math.sin(a) * 0.33, 0.03, Math.cos(a) * 0.33, lower);
+      s.rotation.x = -Math.cos(a) * 0.55;
+      s.rotation.z = Math.sin(a) * 0.55;
+    }
+    for (const s of [-1, 1]) {
+      const spike = mesh(cone(0.06, 0.24), accent, s * 0.14, -0.02, 0, upper);
+      spike.rotation.z = s * 0.55;
+    }
+    upper.scale.multiplyScalar(1.04);
+  } else if (style === "colossus") {
+    // heavy armour: wider base, shoulders, belt
+    lower.scale.set(1.3, 0.94, 1.3);
+    upper.scale.setScalar(1.14);
+    for (const s of [-1, 1]) {
+      const pauldron = mesh(sphere(0.14), accent, s * 0.18, sp.shoulder + 0.02, 0, upper);
+      pauldron.scale.set(1.15, 0.68, 1.15);
+    }
+    ring(0.31, 0.22, lower, 0.05);
+    ring(0.27, 0.42, lower, 0.03);
+  } else if (style === "wisp") {
+    // spirits: they hover, so a glowing halo floats under them
+    body.position.y = 0.2;
+    lower.scale.y = 0.68;
+    upper.scale.setScalar(0.94);
+    const halo = new THREE.Mesh(torus(0.33, 0.022), glow);
+    halo.rotation.x = Math.PI / 2;
+    halo.position.y = 0.06;
+    halo.castShadow = false;
+    root.add(halo);
+    const inner = new THREE.Mesh(torus(0.2, 0.012), glow);
+    inner.rotation.x = Math.PI / 2;
+    inner.position.y = 0.02;
+    inner.castShadow = false;
+    root.add(inner);
+    main.transparent = true; main.opacity = 0.92;
+  } else if (style === "mech") {
+    // clockwork: gears at the base, a visor and an antenna
+    const base = mesh(cyl(0.34, 0.36, 0.08, 24), accent, 0, 0.04, 0, lower);
+    base.castShadow = false;
+    const gear = new THREE.Group();
+    gear.position.y = sp.shoulder * 0.45;
+    upper.add(gear);
+    const disc = mesh(cyl(0.16, 0.16, 0.03, 18), accent, 0, 0, 0, gear);
+    disc.rotation.x = Math.PI / 2;
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const tooth = mesh(box(0.05, 0.05, 0.05), accent, Math.sin(a) * 0.18, Math.cos(a) * 0.18, 0, gear);
+      tooth.rotation.z = a;
+    }
+    const visor = mesh(box(0.24, 0.05, 0.05, 0.01), glow, 0, eyeY + 0.01, eyeZ + 0.01, upper);
+    visor.castShadow = false;
+    mesh(cyl(0.012, 0.012, 0.2), steel, 0, sp.neck + 0.42, 0, upper);
+    mesh(sphere(0.035), glow, 0, sp.neck + 0.54, 0, upper).castShadow = false;
+  } else if (style === "chibi") {
+    // cute: squat body, oversized head, little boots
+    lower.scale.set(1.18, 0.62, 1.18);
+    upper.scale.setScalar(1.5);
+    upper.position.y = sp.neck * 0.6;
+    for (const s of [-1, 1]) {
+      const boot = mesh(sphere(0.1), accent, s * 0.13, 0.03, 0.03, lower);
+      boot.scale.set(1, 0.55, 1.3);
+    }
+    eyes.scale.setScalar(1.2);
+  } else if (style === "shard") {
+    // living crystal: faceted shards orbit the body
+    lower.scale.set(0.9, 1.08, 0.9);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const shard = mesh(octa(0.085), glow, Math.sin(a) * 0.44, 0.2 + (i % 3) * 0.14, Math.cos(a) * 0.44, root);
+      shard.rotation.set(i * 0.7, a, i * 0.4);
+      shard.castShadow = false;
+    }
+    const crest = mesh(octa(0.1), accent, 0, sp.neck + 0.58, 0, upper);
+    crest.rotation.y = 0.6;
+  }
+
   root.rotation.y = restHeading(type, color);
-  return { type, color, root, body, lower, upper, upperY: sp.neck, armR: R.arm, armL: L.arm, eyes, weapons, main, accent, glow, crown, blade, height: sp.height };
+  return { type, color, root, body, lower, upper, upperY: upper.position.y, armR: R.arm, armL: L.arm, eyes, weapons, main, accent, glow, crown, blade, height: sp.height };
 }

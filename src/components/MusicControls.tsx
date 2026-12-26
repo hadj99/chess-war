@@ -14,14 +14,14 @@ export function MusicControls({ compact = false }: { compact?: boolean }) {
   return (
     <section aria-label="Bleach soundtrack controls" className={cn("rounded-xl border border-amber-200/15 bg-black/25 p-3 text-left", compact && "p-2")}>
       <div className="mb-1 flex items-center justify-between gap-2">
-        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-200">🎵 Bleach OST</span>
+        <span className="text-[11px] font-bold uppercase tracking-[0.16em] text-amber-200">Music</span>
         <div className="flex gap-1">
-          <button type="button" aria-label={state.globalMuted || state.muted || !playing ? "Play music" : "Pause music"} aria-pressed={!state.muted && !state.globalMuted} onClick={play} className="rounded-md border border-white/15 px-2 py-1 text-[11px] font-bold text-amber-50 transition hover:border-amber-300/60 hover:text-amber-200">{state.globalMuted ? "🔇 Off" : state.muted ? "▶ Off" : playing ? "⏸ On" : "▶ Play"}</button>
+          <button type="button" aria-label={state.globalMuted || state.muted || !playing ? "Play music" : "Pause music"} aria-pressed={!state.muted && !state.globalMuted} onClick={play} className="rounded-md border border-white/15 px-2 py-1 text-[11px] font-bold text-amber-50 transition hover:border-amber-300/60 hover:text-amber-200">{state.globalMuted ? "Off" : state.muted ? "Off" : playing ? "Pause" : "Play"}</button>
           <button type="button" aria-label="Open music player" onClick={soundtrack.show} className="rounded-md border border-white/15 px-2 py-1 text-[11px] font-bold text-amber-50 transition hover:border-amber-300/60 hover:text-amber-200">Player</button>
         </div>
       </div>
       <select aria-label="Bleach soundtrack" value={state.trackId} onChange={(e) => soundtrack.select(e.target.value)} className="w-full rounded-lg border border-white/15 bg-[#181223] px-2 py-1.5 text-xs font-semibold text-amber-50 outline-none focus:border-amber-300">
-        {allTracks().map((item) => <option key={item.id} value={item.id}>{isCustom(item.id) ? "▶ " : ""}{item.title}</option>)}
+        {allTracks().map((item) => <option key={item.id} value={item.id}>{isCustom(item.id) ? "★ " : ""}{item.title}</option>)}
       </select>
       <MyMusicLink />
       <div className={cn("mt-1 flex flex-wrap items-center gap-x-1 text-[10px] leading-snug", state.status === "error" || state.status === "blocked" ? "text-amber-300" : "text-stone-400")}>
@@ -79,7 +79,7 @@ function MyMusicLink() {
             <ul className="space-y-0.5">
               {tracks.map((t) => (
                 <li key={t.id} className="flex items-center justify-between gap-2 text-[10px] text-stone-400">
-                  <span className="truncate">▶ {t.title}</span>
+                  <span className="truncate">{t.title}</span>
                   <button type="button" onClick={() => { removeCustomTrack(t.id); setSaved("Removed."); }} className="shrink-0 text-red-300/80 hover:text-red-200">remove</button>
                 </li>
               ))}

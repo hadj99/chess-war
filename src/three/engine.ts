@@ -10,7 +10,7 @@ import type { Color, PieceType } from "../game/info";
 import { ease, Fx } from "./fx";
 import { attacks, deaths, equip, jump, strikeDistance, type KillCtx } from "./kills";
 import { createPiece, mesh, restHeading, type PieceObj } from "./pieces";
-import { BOARD_THEMES, DEFAULT_THEME, PIECE_SETS, WORLD_THEMES, type Theme } from "../game/themes";
+import { BOARDS, DEFAULT_THEME, PIECE_SETS, WORLDS, type Theme, type WorldId } from "../game/themes";
 
 export type Placement = { square: string; type: PieceType; color: Color };
 export type EngineMove = { from: string; to: string; piece: PieceType; color: Color; captured?: PieceType; promotion?: PieceType; flags: string };
@@ -119,6 +119,9 @@ export class Engine {
   private accentMat?: THREE.MeshStandardMaterial;
   private stoneMat?: THREE.MeshStandardMaterial;
   private flameMat?: THREE.MeshBasicMaterial;
+  private decor = new THREE.Group();
+  private decorWorld: WorldId | null = null;
+  private motesMat?: THREE.PointsMaterial;
   cinematic = true;
 
   constructor(private container: HTMLElement, private opts: EngineOptions) {
@@ -172,8 +175,8 @@ export class Engine {
 
   private buildWorld() {
     const s = this.scene;
-    const world = WORLD_THEMES[this.theme.world];
-    const board = BOARD_THEMES[this.theme.board];
+    const world = WORLDS[this.theme.world];
+    const board = BOARDS[this.theme.board];
     s.background = new THREE.Color(world.bg);
     s.fog = new THREE.Fog(world.fog, 22, 48);
     const pm = new THREE.PMREMGenerator(this.renderer);
@@ -201,7 +204,7 @@ export class Engine {
     // The classic "royal" board gets marble textures; other themes are flat colours (also faster).
     const texSize = this.opts.mobile ? 128 : 256;
     const aniso = this.opts.mobile ? 4 : 8;
-    const royal = this.theme.board === "royal";
+    const royal = !!BOARDS[this.theme.board].texture;
     const light = royal
       ? [marble("#d9c8a5", "rgba(130,100,60,0.3)", texSize, aniso), marble("#d3c09b", "rgba(110,80,50,0.3)", texSize, aniso)]
       : [null, null];
@@ -295,8 +298,182 @@ export class Engine {
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(p, 3));
     this.motes = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffb066, size: 0.05, transparent: true, opacity: 0.7, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.motesMat = this.motes.material as THREE.PointsMaterial;
     s.add(this.motes);
+    this.buildScenery(this.theme.world);
+    s.add(this.decor);
     s.add(this.marks);
+  }
+
+  /** Every world has its own scenery, not just its own colours. */
+  private buildScenery(id: WorldId) {
+    const world = WORLDS[id];
+    const mobile = this.opts.mobile;
+    while (this.decor.children.length) this.decor.remove(this.decor.children[0]);
+    this.decorWorld = id;
+    const mat = (color: number, rough = 0.8, metal = 0.1, emissive = 0) => {
+      const m = new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: metal });
+      if (emissive) { m.emissive.setHex(emissive); m.emissiveIntensity = 1.1; }
+      return m;
+    };
+    const put = (o: THREE.Object3D, x: number, y: number, z: number, ry = 0) => {
+      o.position.set(x, y, z); o.rotation.y = ry; this.decor.add(o); return o;
+    };
+    const flame = this.flameMat ?? new THREE.MeshBasicMaterial({ color: world.flame });
+
+    if (id === "dungeon") {
+      const stone = mat(0x3a3448, 0.85);
+      const cols = mobile ? 6 : 10;
+      for (let i = 0; i < cols; i++) {
+        const a = (i / cols) * Math.PI * 2 + 0.2;
+        const r = 8.6 + (i % 2) * 0.5;
+        const g = new THREE.Group();
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 5.4, mobile ? 8 : 12), stone);
+        shaft.position.y = 2.4; shaft.castShadow = true; g.add(shaft);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(1.25, 0.3, 1.25), stone);
+        cap.position.y = 5.05; g.add(cap);
+        const base = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.4, 1.4), stone);
+        base.position.y = 0.1; g.add(base);
+        const torch = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.5, 8), flame);
+        torch.position.set(0, 3.4, 0.45); g.add(torch);
+        put(g, Math.sin(a) * r, -1.1, Math.cos(a) * r, a);
+      }
+      // low vault wall behind the board
+      for (let i = 0; i < (mobile ? 5 : 9); i++) {
+        const wall = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.5, 0.6), stone);
+        put(wall, -6.4 + i * 1.6, -0.35, -9.4, 0);
+      }
+    } else if (id === "temple") {
+      const gold = mat(0xd8b25a, 0.35, 0.75);
+      const sand = mat(0x9a7a4a, 0.9);
+      const sun = new THREE.Mesh(new THREE.SphereGeometry(2.2, 24, 16), mat(0xffd27a, 0.4, 0.2, 0xffb43a));
+      put(sun, 0, 9.5, -12);
+      for (let i = 0; i < (mobile ? 6 : 10); i++) {
+        const a = (i / (mobile ? 6 : 10)) * Math.PI * 2;
+        const g = new THREE.Group();
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.38, 4.6, 10), gold);
+        col.position.y = 2.2; col.castShadow = true; g.add(col);
+        const cap = new THREE.Mesh(new THREE.BoxGeometry(1, 0.28, 1), gold);
+        cap.position.y = 4.55; g.add(cap);
+        put(g, Math.sin(a) * 9, -1.1, Math.cos(a) * 9, a);
+      }
+      // stepped dais at each corner
+      for (const [x, z] of [[-7.6, -7.6], [7.6, -7.6], [-7.6, 7.6], [7.6, 7.6]]) {
+        for (let s = 0; s < 3; s++) {
+          const step = new THREE.Mesh(new THREE.BoxGeometry(2.4 - s * 0.6, 0.32, 2.4 - s * 0.6), sand);
+          put(step, x, -1.0 + s * 0.32, z);
+        }
+      }
+    } else if (id === "void") {
+      const rock = mat(0x2a2440, 0.9);
+      const shards = mobile ? 8 : 18;
+      for (let i = 0; i < shards; i++) {
+        const a = (i / shards) * Math.PI * 2 + i * 0.7;
+        const r = 7 + (i % 5) * 1.9;
+        const size = 0.4 + ((i * 37) % 10) / 8;
+        const rock1 = new THREE.Mesh(new THREE.IcosahedronGeometry(size, 0), rock);
+        rock1.castShadow = true;
+        put(rock1, Math.sin(a) * r, -2.4 + ((i * 53) % 9) * 0.9, Math.cos(a) * r, a);
+      }
+      const planet = new THREE.Mesh(new THREE.SphereGeometry(3.4, 20, 14), mat(0x3b2f6a, 0.6, 0.3, 0x2a1f54));
+      put(planet, -13, 8, -16);
+      const gate = new THREE.Mesh(new THREE.TorusGeometry(4.2, 0.12, 8, 48), mat(0x9f7bff, 0.3, 0.4, 0x7a4bff));
+      gate.position.set(0, 4.5, -14);
+      this.decor.add(gate);
+    } else if (id === "forest") {
+      const bark = mat(0x3a2a1c, 0.95);
+      const leaf1 = mat(0x1f4a2c, 0.9);
+      const leaf2 = mat(0x2f6b3f, 0.9);
+      const trees = mobile ? 7 : 13;
+      for (let i = 0; i < trees; i++) {
+        const a = (i / trees) * Math.PI * 2 + 0.4;
+        const r = 8.4 + (i % 3) * 1.4;
+        const g = new THREE.Group();
+        const h = 3.4 + (i % 4) * 1.1;
+        const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.34, h, 7), bark);
+        trunk.position.y = h / 2; trunk.castShadow = true; g.add(trunk);
+        for (let k = 0; k < 3; k++) {
+          const cone1 = new THREE.Mesh(new THREE.ConeGeometry(1.5 - k * 0.38, 1.5, 8), k % 2 ? leaf1 : leaf2);
+          cone1.position.y = h - 0.4 + k * 0.95;
+          g.add(cone1);
+        }
+        put(g, Math.sin(a) * r, -1.15, Math.cos(a) * r, a);
+      }
+      for (let i = 0; i < (mobile ? 5 : 10); i++) {
+        const a = (i / 10) * Math.PI * 2 + 1.1;
+        const bush = new THREE.Mesh(new THREE.SphereGeometry(0.7 + (i % 3) * 0.2, 10, 8), i % 2 ? leaf1 : leaf2);
+        bush.scale.y = 0.65;
+        put(bush, Math.sin(a) * 6.6, -1.0, Math.cos(a) * 6.6);
+      }
+    } else if (id === "sky") {
+      const cloudMat = new THREE.MeshStandardMaterial({ color: 0xdfeaff, roughness: 0.95, metalness: 0, transparent: true, opacity: 0.92 });
+      const puff = (x: number, y: number, z: number, s: number) => {
+        const g = new THREE.Group();
+        for (let i = 0; i < 4; i++) {
+          const ball = new THREE.Mesh(new THREE.SphereGeometry(0.9 + (i % 2) * 0.5, 10, 8), cloudMat);
+          ball.position.set((i - 1.5) * 1.1, (i % 2) * 0.35, (i % 3) * 0.4);
+          g.add(ball);
+        }
+        g.scale.setScalar(s);
+        put(g, x, y, z);
+      };
+      const n = mobile ? 5 : 9;
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2 + 0.6;
+        puff(Math.sin(a) * 11, -3.4 + (i % 3) * 0.8, Math.cos(a) * 11, 1.1 + (i % 3) * 0.4);
+      }
+      const terrace = mat(0xc9d6e8, 0.6, 0.2);
+      for (const [x, z] of [[-8.4, -8.4], [8.4, -8.4], [-8.4, 8.4], [8.4, 8.4]]) {
+        put(new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.8, 0.7, 12), terrace), x, -1.5, z);
+      }
+    } else if (id === "volcano") {
+      const basalt = mat(0x241a18, 0.9);
+      const lava = mat(0xff5a1f, 0.5, 0.1, 0xff3a00);
+      const spires = mobile ? 7 : 12;
+      for (let i = 0; i < spires; i++) {
+        const a = (i / spires) * Math.PI * 2 + 0.3;
+        const r = 8.2 + (i % 4) * 1.2;
+        const h = 2 + (i % 5) * 1.3;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.7 + (i % 3) * 0.25, h, 6), basalt);
+        spire.castShadow = true;
+        put(spire, Math.sin(a) * r, -1.1 + h / 2, Math.cos(a) * r, a);
+      }
+      // lava rivers on the ground
+      for (let i = 0; i < (mobile ? 4 : 8); i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(1.1 + (i % 2) * 0.5, 16), lava);
+        pool.rotation.x = -Math.PI / 2;
+        put(pool, Math.sin(a) * 7.2, -0.98, Math.cos(a) * 7.2);
+      }
+      const cone1 = new THREE.Mesh(new THREE.ConeGeometry(6.5, 7, 12), basalt);
+      cone1.position.set(0, 1.6, -16);
+      this.decor.add(cone1);
+      const glow = new THREE.Mesh(new THREE.SphereGeometry(1.1, 14, 10), lava);
+      glow.position.set(0, 5.4, -16);
+      this.decor.add(glow);
+    } else {
+      // glacier
+      const iceMat = new THREE.MeshStandardMaterial({ color: 0x9fd8f7, roughness: 0.15, metalness: 0.25, transparent: true, opacity: 0.85 });
+      const snow = mat(0xe8f6ff, 0.55, 0.1);
+      const spires = mobile ? 8 : 14;
+      for (let i = 0; i < spires; i++) {
+        const a = (i / spires) * Math.PI * 2 + 0.5;
+        const r = 8 + (i % 5) * 1.3;
+        const h = 2.4 + (i % 4) * 1.6;
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(0.62, h, 5), iceMat);
+        spire.rotation.z = ((i % 3) - 1) * 0.08;
+        spire.castShadow = !mobile;
+        put(spire, Math.sin(a) * r, -1.05 + h / 2, Math.cos(a) * r, a);
+      }
+      for (const [x, z] of [[-7.8, -7.8], [7.8, 7.8], [-7.8, 7.8], [7.8, -7.8]]) {
+        const mound = new THREE.Mesh(new THREE.SphereGeometry(1.2, 10, 8), snow);
+        mound.scale.y = 0.5;
+        put(mound, x, -1.05, z);
+      }
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(5.4, 0.35, 8, 32, Math.PI), iceMat);
+      arch.position.set(0, -1, -12);
+      this.decor.add(arch);
+    }
   }
 
   private resize() {
@@ -452,7 +629,7 @@ export class Engine {
   }
 
   private spawn(pl: Placement) {
-    const p = createPiece(pl.type, pl.color);
+    const p = createPiece(pl.type, pl.color, PIECE_SETS[this.theme.pieces].style);
     this.paintPiece(p);
     p.root.position.copy(squarePos(pl.square));
     this.scene.add(p.root);
@@ -479,8 +656,8 @@ export class Engine {
   /** Swap board / world / piece theme live, without rebuilding the scene. */
   applyTheme(theme: Theme) {
     this.theme = theme;
-    const world = WORLD_THEMES[theme.world];
-    const board = BOARD_THEMES[theme.board];
+    const world = WORLDS[theme.world];
+    const board = BOARDS[theme.board];
     (this.scene.background as THREE.Color | null)?.setHex(world.bg);
     if (this.scene.fog instanceof THREE.Fog) this.scene.fog.color.setHex(world.fog);
     this.sun.color.setHex(world.sun);
@@ -490,7 +667,7 @@ export class Engine {
     this.rimMat?.color.setHex(board.rim);
     this.accentMat?.color.setHex(board.accent);
     this.stoneMat?.color.setHex(board.floor);
-    const royal = theme.board === "royal";
+    const royal = !!BOARDS[theme.board].texture;
     this.tileMats.forEach((m, i) => {
       const isLight = i < 2;
       m.map = royal ? m.map : null;
@@ -509,6 +686,8 @@ export class Engine {
       ];
       this.tileMats.forEach((m, i) => { m.map = maps[i]; m.color.setHex(0xffffff); m.needsUpdate = true; });
     }
+    this.motesMat?.color.setHex(world.flame);
+    if (this.decorWorld !== theme.world) this.buildScenery(theme.world);
     this.pieces.forEach((p) => this.paintPiece(p));
     this.draw();
   }

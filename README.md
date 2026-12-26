@@ -30,6 +30,15 @@ For browser checks, install Chromium with `npx playwright install chromium`, sta
 
 See [CREDITS.md](CREDITS.md) for music licensing and attribution.
 
+## Accounts, learning and looks
+
+- **One login for the app and the site** — create an account with a username and password; the friend list and friend code follow you to any device. Only a salted PBKDF2 digest is stored, on the same relays that carry the online games.
+- **Coach (AI)** — a built-in teacher that answers questions about pieces, rules, tactics, plans and endgames, plus a ten-lesson course. Everything runs offline.
+- **Dictionary** — 110+ chess terms with examples, searchable and grouped by Pieces, Rules, Tactics, Strategy, Endgame, Notation and Culture.
+- **Seven worlds** — each is its own place, not a recolour: Torchlit Dungeon, Sun Temple, Astral Void, Night Forest, Sky Court, Volcano Core and Glacier Cave, each with its own scenery, light and air.
+- **Eight boards and twelve piece designs** — six of the designs are new bodies (spiked, colossus, wisp, clockwork, chibi, shard). All of it lives in **Settings**, not in the game menu.
+- **Real icons** — the interface uses vector icons (Lucide) instead of emoji.
+
 ## Community features
 
 - **Friends** — share your friend code, add each other once, then see who is online and invite them to your room again and again.
@@ -43,7 +52,7 @@ See [CREDITS.md](CREDITS.md) for music licensing and attribution.
 
 The same build is wrapped with Capacitor and shipped as an installable APK:
 
-- **Download:** [latest release](https://github.com/hadj99/chess-war/releases/latest) → `battle-chess-3d-v1.1.1.apk`
+- **Download:** [latest release](https://github.com/hadj99/chess-war/releases/latest) → `battle-chess-3d-v1.2.0.apk`
 - On your phone, open the APK and tap **Install** (allow "Install unknown apps" for your browser/files app if asked).
 - Everything — board, pieces, bot, room codes, bundled audio — is inside the APK, so it also works offline. Online rooms still need internet.
 - No "PC or phone?" screen: the app always opens in the phone layout, and the website picks it automatically from the device.

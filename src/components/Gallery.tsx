@@ -84,17 +84,17 @@ export function Gallery({ device, onExit }: { device: Device; onExit: () => void
         <Panel className="flex flex-col gap-3">
           <div className="flex items-center justify-between">
             <h2 className="font-title text-lg font-bold text-amber-200">Kill Gallery</h2>
-            <Btn onClick={onExit}>🏠 Menu</Btn>
+            <Btn onClick={onExit}>Menu</Btn>
           </div>
           {picker("Attacker", attacker, setAttacker)}
           {picker("Victim", victim, setVictim)}
           <div className="text-xs text-stone-300">
-            <div>⚔ <b>{PIECES[attacker].weapon}</b>: {PIECES[attacker].attack}</div>
-            <div>💀 <b>{PIECES[victim].name}</b>: {PIECES[victim].death}</div>
+            <div><b>{PIECES[attacker].weapon}</b>: {PIECES[attacker].attack}</div>
+            <div><b>{PIECES[victim].name}</b>: {PIECES[victim].death}</div>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <Btn disabled={fighting} onClick={() => setColor(color === "w" ? "b" : "w")}>{color === "w" ? "⚪ White" : "⚫ Black"} attacks</Btn>
-            <Btn variant="gold" disabled={fighting} onClick={() => void fight()}>⚔ FIGHT!</Btn>
+            <Btn disabled={fighting} onClick={() => setColor(color === "w" ? "b" : "w")}>{color === "w" ? "White" : "Black"} attacks</Btn>
+            <Btn variant="gold" disabled={fighting} onClick={() => void fight()}>FIGHT!</Btn>
           </div>
           <MusicControls compact />
         </Panel>

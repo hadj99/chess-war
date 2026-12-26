@@ -193,10 +193,10 @@ export function Tutorial({ device, onExit, onPlay }: { device: Device; onExit: (
       <div className={cn("flex h-full w-full flex-col gap-2 p-3", phone ? "" : "max-w-3xl")}>
         <header className="flex shrink-0 items-center justify-between gap-2">
           <div className="min-w-0">
-            <div className="font-title truncate text-lg font-black text-amber-200">🎓 Learn Chess</div>
+            <div className="font-title truncate text-lg font-black text-amber-200">Learn Chess</div>
             <div className="text-[11px] text-stone-400">Lesson {i + 1} of {LESSONS.length} · {lesson.short}</div>
           </div>
-          <Btn onClick={onExit}>✕ Close</Btn>
+          <Btn onClick={onExit}>Close</Btn>
         </header>
 
         <div className="flex shrink-0 gap-1 overflow-x-auto pb-1">
@@ -253,14 +253,14 @@ export function Tutorial({ device, onExit, onPlay }: { device: Device; onExit: (
         <div className="grid shrink-0 grid-cols-2 gap-2">
           <Btn disabled={i === 0} onClick={() => go(i - 1)}>← Back</Btn>
           {last ? (
-            <Btn variant="gold" onClick={onPlay}>▶ Play your first game</Btn>
+            <Btn variant="gold" onClick={onPlay}>Play your first game</Btn>
           ) : (
             <Btn variant="gold" onClick={() => go(i + 1)}>Next →</Btn>
           )}
         </div>
         <div className="grid shrink-0 grid-cols-2 gap-2">
-          <Btn onClick={onExit}>🏠 Menu</Btn>
-          <Btn onClick={onPlay}>🤖 Play vs Bot</Btn>
+          <Btn onClick={onExit}>Menu</Btn>
+          <Btn onClick={onPlay}>Play vs Bot</Btn>
         </div>
       </div>
     </div>

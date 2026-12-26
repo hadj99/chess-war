@@ -68,7 +68,7 @@ export function BattleBanner({ attacker, victim, finisher, onSkip }: { attacker:
       <div className="bar-bottom absolute inset-x-0 bottom-0 h-[13%] bg-black" />
       <div className="banner absolute inset-x-0 top-[10%] text-center">
         <div className="font-title text-base font-black tracking-wider text-amber-200 drop-shadow-[0_2px_8px_rgba(0,0,0,1)] sm:text-xl lg:text-3xl">
-          {finisher ? "⚜ CHECKMATE ⚜" : `${PIECES[attacker].icon} ${PIECES[attacker].name} ⚔ ${PIECES[victim].name} ${PIECES[victim].icon}`}
+          {finisher ? "CHECKMATE" : `${PIECES[attacker].icon} ${PIECES[attacker].name} ⚔ ${PIECES[victim].name} ${PIECES[victim].icon}`}
         </div>
         <div className="mt-1 text-xs font-bold uppercase tracking-[0.35em] text-red-400 drop-shadow-[0_1px_4px_rgba(0,0,0,1)] sm:text-sm">{PIECES[attacker].attack}</div>
       </div>
@@ -92,13 +92,17 @@ export function Guide({ onClose, device }: { onClose: () => void; device: Device
               <div className="text-sm font-bold text-amber-50">{PIECES[k].name} <span className="font-normal text-stone-400">· {PIECES[k].points ? `${PIECES[k].points} pts` : "priceless"}</span></div>
               {PIECES[k].how}
               <div className="text-emerald-300/90">Tip: {PIECES[k].tip}</div>
-              <div className="text-red-300/90">⚔ {PIECES[k].weapon}: {PIECES[k].attack}</div>
+              <div className="text-red-300/90">{PIECES[k].weapon}: {PIECES[k].attack}</div>
             </div>
           </div>
         ))}
       </div>
       <div className="mt-3 rounded-xl bg-white/5 p-3 text-xs text-stone-300">
-        <b className="text-amber-200">Colors:</b> 🟢 you can move there · 🔴 you can capture · 🟠 diamond: your piece is in danger · 🟣 hint
+        <b className="text-amber-200">Colours:</b>
+        <span className="ml-1 inline-block h-2.5 w-2.5 rounded-full bg-emerald-400 align-middle" /> you can move there
+        · <span className="inline-block h-2.5 w-2.5 rounded-full bg-red-400 align-middle" /> you can capture
+        · <span className="inline-block h-2.5 w-2.5 rotate-45 bg-orange-400 align-middle" /> your piece is in danger
+        · <span className="inline-block h-2.5 w-2.5 rounded-full bg-purple-400 align-middle" /> hint
         <br />
         {device === "phone" ? (
           <><b className="text-amber-200">Touch:</b> tap a piece, then tap a square · drag to rotate · pinch to zoom</>

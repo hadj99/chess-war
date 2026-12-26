@@ -8,8 +8,12 @@ import { roomLink, type RoomClient, type RoomView } from "../game/room";
 import type { Engine, Highlights, Placement } from "../three/engine";
 import { MusicControls } from "./MusicControls";
 import { BattleBanner, Btn, Guide, Modal, Panel, Stage, type Device } from "./ui";
-import { ThemePicker } from "./ThemePicker";
-import type { Theme } from "../game/themes";
+import {
+  ArrowRight, Ban, Circle, Eye, Film, GraduationCap, Handshake, HelpCircle, Home, Lightbulb,
+  Link2, Menu as MenuIcon, MessageCircle, Move3d, RotateCcw, RotateCw, Skull, Target, TriangleAlert,
+  Trophy, Undo2, Volume2, VolumeX, X,
+} from "lucide-react";
+import type { Look } from "../game/themes";
 import { cn } from "../utils/cn";
 
 export type GameConfig = { mode: "bot" | "local" | "online"; level: number; playerColor: Color; startScore: number };
@@ -36,11 +40,10 @@ function threatenedPieces(c: Chess, color: Color) {
     .map((p) => p.square);
 }
 
-export function Game({ config, device, theme, onThemeChange, onExit, onNext, room, spectator, playerName }: {
+export function Game({ config, device, look, onExit, onNext, room, spectator, playerName }: {
   config: GameConfig;
   device: Device;
-  theme: Theme;
-  onThemeChange: (t: Theme) => void;
+  look: Look;
   onExit: () => void;
   onNext: (cfg: GameConfig) => void;
   room?: RoomClient;
@@ -113,7 +116,7 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
     return () => worker.current?.terminate();
   }, []);
 
-  useEffect(() => { engine.current?.applyTheme(theme); }, [theme]);
+  useEffect(() => { engine.current?.applyTheme(look); }, [look]);
   useEffect(() => { if (online) return; if (bot) store.setHighScore(myScore); else store.setHighScore(Math.max(scores.w, scores.b)); }, [bot, online, myScore, scores]);
   useEffect(() => room?.subscribe(setRoomView), [room]);
   useEffect(() => {
@@ -374,7 +377,7 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
 
   const onReady = (e: Engine) => {
     engine.current = e;
-    e.applyTheme(theme);
+    e.applyTheme(look);
     e.cinematic = cinematic;
     e.setPosition(placements(chess));
     e.setSide(viewColor);
@@ -387,13 +390,13 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
   const coachPiece = coachSq ? chess.get(coachSq as Square) : undefined;
   let coach: { title: string; text: string };
   if (over) coach = { title: over.title, text: over.sub };
-  else if (busy) coach = banner ? { title: "⚔ Battle!", text: `${PIECES[banner.a].weapon} vs ${PIECES[banner.v].name}` } : { title: "Moving…", text: "" };
+  else if (busy) coach = banner ? { title: "Battle!", text: `${PIECES[banner.a].weapon} vs ${PIECES[banner.v].name}` } : { title: "Moving…", text: "" };
   else if (online && !connected) coach = { title: roomView?.snapshot?.closed ? "Host left the room" : "Connection interrupted", text: roomView?.error || "Waiting for your friend to reconnect. Keep this screen open." };
   else if (pending) coach = { title: "Sending move…", text: "Waiting for the room to confirm it." };
   else if (!myTurn) coach = bot ? { title: `${LEVELS[level - 1].name} is thinking…`, text: "Watch which of your pieces it attacks." } : { title: "Friend’s turn", text: "Watch their move, then plan your next attack." };
   else if (coachPiece) coach = { title: `${PIECES[coachPiece.type].icon} ${PIECES[coachPiece.type].name}${selected ? ` on ${selected}` : ""}`, text: `${PIECES[coachPiece.type].how} ${selected && !chess.moves({ square: selected as Square }).length ? "It has no legal moves right now." : ""}` };
-  else if (hint) coach = { title: "💡 Hint", text: `Try moving ${PIECES[chess.get(hint.from as Square)?.type ?? "p"].name} from ${hint.from} to ${hint.to}.` };
-  else if (spoilers && chess.isCheck()) coach = { title: "⚠ Check!", text: "Your King is attacked. Move it, block the attack, or capture the attacker." };
+  else if (hint) coach = { title: "Hint", text: `Try moving ${PIECES[chess.get(hint.from as Square)?.type ?? "p"].name} from ${hint.from} to ${hint.to}.` };
+  else if (spoilers && chess.isCheck()) coach = { title: "Check!", text: "Your King is attacked. Move it, block the attack, or capture the attacker." };
   else if (threatened.length) coach = { title: "Danger!", text: "Pieces with an orange diamond can be taken. Move or defend them." };
   else coach = { title: "Your move", text: chess.history().length < 8 ? "Fight for the center and bring out Knights and Bishops." : "Tap a piece to see where it can go. Look for red targets!" };
 
@@ -402,7 +405,7 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
   const playerCard = (c: Color) => (
     <div className={cn("flex-1 rounded-xl border px-3 py-1.5 transition", turn === c && !over ? "border-amber-300 bg-amber-300/15 shadow-[0_0_18px_rgba(252,211,77,0.25)]" : "border-white/10 bg-white/5")}>
       <div className="flex items-center justify-between gap-2 text-xs font-bold">
-        <span className="truncate">{c === "w" ? "⚪" : "⚫"} {bot ? (c === playerColor ? "You" : LEVELS[level - 1].name) : online ? (c === playerColor ? "You" : "Friend") : colorName(c)}</span>
+        <span className="truncate"><Circle size={11} className={cn("inline", c === "w" ? "fill-white text-white" : "fill-stone-900 text-stone-300")} /> {bot ? (c === playerColor ? "You" : LEVELS[level - 1].name) : online ? (c === playerColor ? "You" : "Friend") : colorName(c)}</span>
         <span className="font-title text-base text-amber-200">{bot && c !== playerColor ? "—" : scores[c]}</span>
       </div>
       <div className="h-5 truncate text-sm leading-5 text-stone-300">{captured(c).join("")}</div>
@@ -424,7 +427,7 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
       {spoilers && !banner && !busy && chess.isCheck() && !over && <div className="pulse-check font-title pointer-events-none absolute inset-x-0 top-3 text-center text-2xl font-black text-red-400">CHECK!</div>}
       {watching && (
         <div className="pointer-events-none absolute left-2 top-2 z-20 rounded-lg border border-cyan-300/40 bg-black/70 px-2 py-1 text-[11px] font-bold text-cyan-200">
-          👀 Watching {room?.code ?? ""}
+          <Eye size={12} className="mr-1 inline" /> Watching {room?.code ?? ""}
         </div>
       )}
       {online && room && (
@@ -432,11 +435,11 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
           {chatOpen && (
             <div className="w-full rounded-xl border border-amber-200/25 bg-[#14101f]/95 p-2 shadow-2xl">
               <div className="mb-1 flex items-center justify-between text-[10px] font-bold uppercase tracking-widest text-stone-400">
-                <span>💬 Room chat</span>
-                <button onClick={() => setChatOpen(false)} className="text-stone-400 hover:text-amber-200">✕</button>
+                <span className="flex items-center gap-1"><MessageCircle size={11} /> Room chat</span>
+                <button onClick={() => setChatOpen(false)} aria-label="Close chat" className="text-stone-400 hover:text-amber-200"><X size={13} /></button>
               </div>
               <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
-                {(roomView?.chat ?? []).length === 0 && <div className="py-2 text-center text-[11px] text-stone-500">Say hello 👋</div>}
+                {(roomView?.chat ?? []).length === 0 && <div className="py-2 text-center text-[11px] text-stone-500">Say hello</div>}
                 {(roomView?.chat ?? []).map((m) => (
                   <div key={m.id} className={cn("rounded-lg px-2 py-1 text-[11px]", m.player === room.playerId ? "bg-amber-300/15 text-amber-100" : "bg-white/5 text-stone-200")}>
                     <span className="font-bold text-amber-200/90">{m.name}: </span>{m.text}
@@ -461,7 +464,7 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
             aria-label="Room chat"
             className="rounded-full border border-amber-200/40 bg-black/70 px-3 py-2 text-sm font-bold text-amber-100 shadow-lg active:scale-95"
           >
-            💬{(roomView?.chat ?? []).length > 0 && !chatOpen ? ` ${roomView?.chat.length}` : ""}
+            <MessageCircle size={17} />{(roomView?.chat ?? []).length > 0 && !chatOpen ? <span className="ml-1 text-xs">{roomView?.chat.length}</span> : null}
           </button>
         </div>
       )}
@@ -486,8 +489,8 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
             <div className="flex items-center justify-between gap-2">
               {title}
               <div className="flex gap-1">
-                <Btn onClick={() => setGuide(true)} aria-label="How to play">❓</Btn>
-                <Btn onClick={() => setMenu(true)} aria-label="Menu">☰</Btn>
+                <Btn onClick={() => setGuide(true)} aria-label="How to play"><HelpCircle size={15} /></Btn>
+                <Btn onClick={() => setMenu(true)} aria-label="Menu"><MenuIcon size={16} /></Btn>
               </div>
             </div>
             <div className="flex gap-2 landscape:flex-col">{playerCard(other(viewColor))}{playerCard(viewColor)}</div>
@@ -497,15 +500,15 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
             {coachBox}
             <div className="grid grid-cols-6 gap-1 landscape:grid-cols-2">
               {([
-                ["💡", "Hint", askHint, !canAct || hinting || online],
-                ["↶", "Undo", undo, !canUndo],
-                ["⟲", "Left", () => engine.current?.rotateBy(-Math.PI / 4), false],
-                ["⟳", "Right", () => engine.current?.rotateBy(Math.PI / 4), false],
-                ["👁", "View", () => engine.current?.toggleTop(), false],
-                ["🎯", "Center", () => engine.current?.resetView(viewColor), false],
-              ] as const).map(([icon, label, fn, off]) => (
+                [Lightbulb, "Hint", askHint, !canAct || hinting || online],
+                [Undo2, "Undo", undo, !canUndo],
+                [RotateCcw, "Left", () => engine.current?.rotateBy(-Math.PI / 4), false],
+                [RotateCw, "Right", () => engine.current?.rotateBy(Math.PI / 4), false],
+                [Eye, "View", () => engine.current?.toggleTop(), false],
+                [Target, "Center", () => engine.current?.resetView(viewColor), false],
+              ] as const).map(([Icon, label, fn, off]) => (
                 <Btn key={label} disabled={off} onClick={() => void fn()} className="flex h-12 flex-col items-center justify-center px-0 py-1">
-                  <span className="text-lg leading-none">{icon}</span>
+                  <Icon size={17} className="leading-none" />
                   <span className="text-[10px] font-medium">{label}</span>
                 </Btn>
               ))}
@@ -520,12 +523,12 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
             <div className="flex flex-col gap-2">{playerCard(other(viewColor))}{playerCard(viewColor)}</div>
             {coachBox}
             <div className="grid grid-cols-2 gap-2">
-              <Btn variant="gold" disabled={!canAct || hinting || online} onClick={() => void askHint()}>{hinting ? "Thinking…" : "💡 Hint (H)"}</Btn>
-              <Btn disabled={!canUndo} onClick={undo}>↶ Undo (U)</Btn>
-              <Btn onClick={() => engine.current?.toggleTop()}>👁 View (V)</Btn>
-              <Btn onClick={() => engine.current?.resetView(viewColor)}>🎯 Reset (C)</Btn>
-              <Btn onClick={() => setGuide(true)}>❓ How to play</Btn>
-              <Btn onClick={() => setMenu(true)}>☰ Options</Btn>
+              <Btn variant="gold" disabled={!canAct || hinting || online} onClick={() => void askHint()}><Lightbulb size={14} className="mr-1 inline" />{hinting ? "Thinking…" : "Hint (H)"}</Btn>
+              <Btn disabled={!canUndo} onClick={undo}><Undo2 size={14} className="mr-1 inline" /> Undo (U)</Btn>
+              <Btn onClick={() => engine.current?.toggleTop()}><Eye size={14} className="mr-1 inline" /> View (V)</Btn>
+              <Btn onClick={() => engine.current?.resetView(viewColor)}><Target size={14} className="mr-1 inline" /> Reset (C)</Btn>
+              <Btn onClick={() => setGuide(true)}><HelpCircle size={14} className="mr-1 inline" /> How to play</Btn>
+              <Btn onClick={() => setMenu(true)}><MenuIcon size={14} className="mr-1 inline" /> Options</Btn>
             </div>
             <Panel className="min-h-24 flex-1 overflow-y-auto">
               <div className="mb-1 text-xs font-bold uppercase tracking-widest text-stone-400">Moves</div>
@@ -558,28 +561,26 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
         <Modal onClose={() => setMenu(false)} className="max-w-xs">
           <h2 className="font-title mb-3 text-center text-xl text-amber-200">Options</h2>
           <div className="flex flex-col gap-2">
-            <Btn onClick={() => setHelp(!help)}>🎓 Beginner help: {help ? "On" : "Off"}</Btn>
+            <Btn onClick={() => setHelp(!help)}><GraduationCap size={14} className="mr-1 inline" /> Beginner help: {help ? "On" : "Off"}</Btn>
             <Btn
               onClick={() => { const next = !spoilers; setSpoilers(next); store.setSpoilers(next); if (!next) { setHint(null); } }}
               title="When off, nobody is warned that a check or a dangerous attack is coming"
             >
-              ⚠️ Check warnings: {spoilers ? "On" : "Off"}
+              <TriangleAlert size={14} className="mr-1 inline" /> Check warnings: {spoilers ? "On" : "Off"}
             </Btn>
-            <Btn onClick={toggleMute}>{muted ? "🔇 Sound: Off" : "🔊 Sound: On"}</Btn>
+            <Btn onClick={toggleMute}>{muted ? <VolumeX size={14} className="mr-1 inline" /> : <Volume2 size={14} className="mr-1 inline" />} Sound: {muted ? "Off" : "On"}</Btn>
             <MusicControls compact />
-            <Btn onClick={() => { setCinematic(!cinematic); if (engine.current) engine.current.cinematic = !cinematic; }}>🎬 Kill camera: {cinematic ? "On" : "Off"}</Btn>
-            <Btn onClick={() => { const next = !noDraw; setNoDraw(next); store.setNoDraw(next); }}>🚫 No draws: {noDraw ? "On" : "Off"}</Btn>
-            {online && <Btn onClick={() => setChatOpen((o) => !o)}>💬 Chat</Btn>}
-            <div className="rounded-xl border border-white/10 bg-black/25 p-2">
-              <div className="mb-1 text-[10px] font-bold uppercase tracking-widest text-stone-400">🎨 Board, world & pieces</div>
-              <ThemePicker theme={theme} onChange={onThemeChange} compact />
-            </div>
+            <Btn onClick={() => { setCinematic(!cinematic); if (engine.current) engine.current.cinematic = !cinematic; }}><Film size={14} className="mr-1 inline" /> Kill camera: {cinematic ? "On" : "Off"}</Btn>
+            <Btn onClick={() => { const next = !noDraw; setNoDraw(next); store.setNoDraw(next); }}>
+              <Ban size={14} className="mr-1 inline" /> No draws: {noDraw ? "On" : "Off"}
+            </Btn>
+            {online && <Btn onClick={() => setChatOpen((o) => !o)}><MessageCircle size={14} className="mr-1 inline" /> Chat</Btn>}
             {mode === "local" && (
-              <Btn onClick={() => { setAutoRotate(!autoRotate); engine.current?.setSide(!autoRotate ? turn : "w"); }}>🔄 Turn board each move: {autoRotate ? "On" : "Off"}</Btn>
+              <Btn onClick={() => { setAutoRotate(!autoRotate); engine.current?.setSide(!autoRotate ? turn : "w"); }}><Move3d size={14} className="mr-1 inline" /> Turn board each move: {autoRotate ? "On" : "Off"}</Btn>
             )}
-            {online && <Btn onClick={() => { if (room) void navigator.clipboard?.writeText(roomLink(room.code)).catch(() => {}); }}>🔗 Copy room link</Btn>}
-            <Btn disabled={online && room?.role !== "host" && !over} onClick={restart}>{online && room?.role !== "host" ? "♻ Request rematch" : "♻ Restart"}</Btn>
-            <Btn variant="danger" onClick={onExit}>🏠 Main menu</Btn>
+            {online && <Btn onClick={() => { if (room) void navigator.clipboard?.writeText(roomLink(room.code)).catch(() => {}); }}><Link2 size={14} className="mr-1 inline" /> Copy room link</Btn>}
+            <Btn disabled={online && room?.role !== "host" && !over} onClick={restart}><RotateCcw size={14} className="mr-1 inline" />{online && room?.role !== "host" ? "Request rematch" : "Restart"}</Btn>
+            <Btn variant="danger" onClick={onExit}><Home size={14} className="mr-1 inline" /> Main menu</Btn>
             <Btn variant="gold" onClick={() => setMenu(false)}>Resume</Btn>
           </div>
         </Modal>
@@ -588,7 +589,9 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
       {over && showOver && (
         <Modal className="max-w-sm">
           <div className="text-center">
-            <div className="text-6xl">{over.won ? "🏆" : over.title === "Draw" ? "🤝" : "💀"}</div>
+            <div className="flex justify-center text-amber-300">
+              {over.won ? <Trophy size={54} strokeWidth={1.5} /> : over.title === "Draw" ? <Handshake size={54} strokeWidth={1.5} /> : <Skull size={54} strokeWidth={1.5} />}
+            </div>
             <h2 className="font-title mt-2 text-3xl font-black text-amber-200">{over.title}</h2>
             <p className="text-sm text-stone-300">{over.sub}</p>
             <div className="my-3 rounded-xl bg-white/5 p-3">
@@ -597,12 +600,14 @@ export function Game({ config, device, theme, onThemeChange, onExit, onNext, roo
             </div>
             <div className="flex flex-col gap-2">
               {bot && over.won && level < LEVELS.length && (
-                <Btn variant="gold" onClick={() => onNext({ ...config, level: level + 1, startScore: myScore })}>Next level: {LEVELS[level].name} ➜</Btn>
+                <Btn variant="gold" onClick={() => onNext({ ...config, level: level + 1, startScore: myScore })}>Next level: {LEVELS[level].name} <ArrowRight size={15} className="ml-1 inline" /></Btn>
               )}
-              <Btn onClick={() => { if (online) { room?.reset(); setShowOver(false); } else onNext({ ...config, startScore: bot ? config.startScore : 0 }); }}>♻ {online && room?.role !== "host" ? "Request rematch" : "Play again"}</Btn>
+              <Btn onClick={() => { if (online) { room?.reset(); setShowOver(false); } else onNext({ ...config, startScore: bot ? config.startScore : 0 }); }}>
+                <RotateCcw size={14} className="mr-1 inline" /> {online && room?.role !== "host" ? "Request rematch" : "Play again"}
+              </Btn>
               <div className="grid grid-cols-2 gap-2">
                 <Btn onClick={() => setShowOver(false)}>View board</Btn>
-                <Btn onClick={onExit}>🏠 Menu</Btn>
+                <Btn onClick={onExit}><Home size={14} className="mr-1 inline" /> Menu</Btn>
               </div>
             </div>
           </div>
