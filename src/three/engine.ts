@@ -307,6 +307,7 @@ export class Engine {
 
   /** Every world has its own scenery, not just its own colours. */
   private buildScenery(id: WorldId) {
+    if (this.disposed) return;
     const world = WORLDS[id];
     const mobile = this.opts.mobile;
     while (this.decor.children.length) this.decor.remove(this.decor.children[0]);
@@ -655,6 +656,7 @@ export class Engine {
 
   /** Swap board / world / piece theme live, without rebuilding the scene. */
   applyTheme(theme: Theme) {
+    if (this.disposed) return; // a screen that already unmounted must not be touched
     this.theme = theme;
     const world = WORLDS[theme.world];
     const board = BOARDS[theme.board];
