@@ -74,13 +74,13 @@ const horseGeo = () =>
     return g;
   });
 
-const SPEC: Record<PieceType, { neck: number; shoulder: number; width: number; height: number }> = {
-  p: { neck: 0.56, shoulder: 0.44, width: 0.17, height: 0.92 },
-  n: { neck: 0.38, shoulder: 0.5, width: 0.22, height: 1.15 },
-  b: { neck: 0.76, shoulder: 0.64, width: 0.18, height: 1.34 },
-  r: { neck: 0.68, shoulder: 0.56, width: 0.28, height: 1.05 },
-  q: { neck: 1.04, shoulder: 0.8, width: 0.18, height: 1.54 },
-  k: { neck: 1.1, shoulder: 0.84, width: 0.2, height: 1.72 },
+const SPEC: Record<PieceType, { neck: number; shoulder: number; width: number; height: number; base: number }> = {
+  p: { neck: 0.56, shoulder: 0.44, width: 0.17, height: 0.92, base: 0.3 },
+  n: { neck: 0.38, shoulder: 0.5, width: 0.22, height: 1.15, base: 0.34 },
+  b: { neck: 0.76, shoulder: 0.64, width: 0.18, height: 1.34, base: 0.33 },
+  r: { neck: 0.68, shoulder: 0.56, width: 0.28, height: 1.05, base: 0.37 },
+  q: { neck: 1.04, shoulder: 0.8, width: 0.18, height: 1.54, base: 0.37 },
+  k: { neck: 1.1, shoulder: 0.84, width: 0.2, height: 1.72, base: 0.38 },
 };
 
 function baseProfile(r: number): [number, number][] {
@@ -288,85 +288,85 @@ export function createPiece(type: PieceType, color: Color, style: PieceStyle = "
     tip.scale.z = 0.3;
   }
 
-  // ---------- new physical designs ----------
+  // ---------- other physical designs ----------
+  // Rule for every decoration below: it must sit on a surface we actually know
+  // — the base rim (radius `sp.base`) or the face (the eye points). Nothing is
+  // placed "somewhere near the body", which is what makes trim look glued on.
+  const baseR = sp.base;
   if (style === "spiked") {
-    // bone spikes: a crown of thorns around the base, tusks on the shoulders
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const s = mesh(cone(0.045, 0.3), main, Math.sin(a) * 0.33, 0.03, Math.cos(a) * 0.33, lower);
-      s.rotation.x = -Math.cos(a) * 0.55;
-      s.rotation.z = Math.sin(a) * 0.55;
+    // Bone Legion: a collar and a jaw of teeth on the base rim, horns on the head.
+    const collar = ring(baseR * 0.9, 0.055, lower, 0.028);
+    collar.castShadow = false;
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const tooth = mesh(cone(0.04, 0.11), accent, Math.sin(a) * baseR * 0.92, 0.1, Math.cos(a) * baseR * 0.92, lower);
+      tooth.rotation.x = -Math.cos(a) * 0.5;
+      tooth.rotation.z = Math.sin(a) * 0.5;
     }
     for (const s of [-1, 1]) {
-      const spike = mesh(cone(0.06, 0.24), accent, s * 0.14, -0.02, 0, upper);
-      spike.rotation.z = s * 0.55;
+      const horn = mesh(cone(0.04, 0.16), accent, s * eyeX * 2.2, eyeY + 0.1, eyeZ * 0.35, upper);
+      horn.rotation.z = -s * 0.45;
     }
-    upper.scale.multiplyScalar(1.04);
   } else if (style === "colossus") {
-    // heavy armour: wider base, shoulders, belt
-    lower.scale.set(1.3, 0.94, 1.3);
-    upper.scale.setScalar(1.14);
-    for (const s of [-1, 1]) {
-      const pauldron = mesh(sphere(0.14), accent, s * 0.18, sp.shoulder + 0.02, 0, upper);
-      pauldron.scale.set(1.15, 0.68, 1.15);
-    }
-    ring(0.31, 0.22, lower, 0.05);
-    ring(0.27, 0.42, lower, 0.03);
+    // Iron Colossus: heavy, wide and low, with armoured rims instead of trim.
+    lower.scale.set(1.12, 1.0, 1.12);
+    upper.scale.setScalar(1.1);
+    const boot = ring(baseR * 0.99, 0.05, lower, 0.045);
+    boot.castShadow = false;
+    const belt = ring(baseR * 0.86, 0.14, lower, 0.03);
+    belt.castShadow = false;
   } else if (style === "wisp") {
-    // spirits: they hover, so a glowing halo floats under them
-    body.position.y = 0.2;
-    lower.scale.y = 0.68;
-    upper.scale.setScalar(0.94);
-    const halo = new THREE.Mesh(torus(0.33, 0.022), glow);
+    // Astral Wisp: floats off the square and tapers into a tail.
+    const hover = 0.17;
+    lower.position.y = hover;
+    upper.position.y = sp.neck + hover;
+    lower.scale.y = 0.58;
+    upper.scale.setScalar(0.95);
+    const tail = mesh(cone(baseR * 0.84, 0.3), main, 0, -0.11, 0, lower);
+    tail.rotation.x = Math.PI;
+    const halo = new THREE.Mesh(torus(baseR * 1.1, 0.017), glow);
     halo.rotation.x = Math.PI / 2;
-    halo.position.y = 0.06;
+    halo.position.y = 0.045;
     halo.castShadow = false;
     root.add(halo);
-    const inner = new THREE.Mesh(torus(0.2, 0.012), glow);
-    inner.rotation.x = Math.PI / 2;
-    inner.position.y = 0.02;
-    inner.castShadow = false;
-    root.add(inner);
-    main.transparent = true; main.opacity = 0.92;
+    main.transparent = true;
+    main.opacity = 0.93;
   } else if (style === "mech") {
-    // clockwork: gears at the base, a visor and an antenna
-    const base = mesh(cyl(0.34, 0.36, 0.08, 24), accent, 0, 0.04, 0, lower);
-    base.castShadow = false;
-    const gear = new THREE.Group();
-    gear.position.y = sp.shoulder * 0.45;
-    upper.add(gear);
-    const disc = mesh(cyl(0.16, 0.16, 0.03, 18), accent, 0, 0, 0, gear);
-    disc.rotation.x = Math.PI / 2;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
-      const tooth = mesh(box(0.05, 0.05, 0.05), accent, Math.sin(a) * 0.18, Math.cos(a) * 0.18, 0, gear);
-      tooth.rotation.z = a;
+    // Clockwork: a gear collar on the base rim and a lit visor across the face.
+    mesh(cyl(baseR * 0.99, baseR * 1.03, 0.05, 24), accent, 0, 0.05, 0, lower).castShadow = false;
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const tooth = mesh(box(0.048, 0.048, 0.048), accent, Math.sin(a) * baseR * 1.0, 0.05, Math.cos(a) * baseR * 1.0, lower);
+      tooth.rotation.y = a;
+      tooth.castShadow = false;
     }
-    const visor = mesh(box(0.24, 0.05, 0.05, 0.01), glow, 0, eyeY + 0.01, eyeZ + 0.01, upper);
+    const visor = mesh(box(eyeX * 2.9, 0.045, 0.04, 0.008), glow, 0, eyeY + 0.01, eyeZ + 0.015, upper);
     visor.castShadow = false;
-    mesh(cyl(0.012, 0.012, 0.2), steel, 0, sp.neck + 0.42, 0, upper);
-    mesh(sphere(0.035), glow, 0, sp.neck + 0.54, 0, upper).castShadow = false;
+    const plate = mesh(box(eyeX * 3.2, 0.16, 0.03, 0.01), accent, 0, eyeY - 0.06, eyeZ - 0.005, upper);
+    plate.castShadow = false;
   } else if (style === "chibi") {
-    // cute: squat body, oversized head, little boots
-    lower.scale.set(1.18, 0.62, 1.18);
-    upper.scale.setScalar(1.5);
-    upper.position.y = sp.neck * 0.6;
+    // Chibi Knights: short body, oversized head, boots on the plinth.
+    lower.scale.set(1.06, 0.62, 1.06);
+    upper.scale.setScalar(type === "n" ? 1.16 : 1.3); // the horse head is wide already
+    upper.position.y = sp.neck * 0.62;
     for (const s of [-1, 1]) {
-      const boot = mesh(sphere(0.1), accent, s * 0.13, 0.03, 0.03, lower);
-      boot.scale.set(1, 0.55, 1.3);
+      const boot = mesh(sphere(0.085), accent, s * 0.11, 0.09, baseR * 0.55, lower);
+      boot.scale.set(1, 0.55, 1.35);
     }
-    eyes.scale.setScalar(1.2);
+
   } else if (style === "shard") {
-    // living crystal: faceted shards orbit the body
-    lower.scale.set(0.9, 1.08, 0.9);
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      const shard = mesh(octa(0.085), glow, Math.sin(a) * 0.44, 0.2 + (i % 3) * 0.14, Math.cos(a) * 0.44, root);
-      shard.rotation.set(i * 0.7, a, i * 0.4);
-      shard.castShadow = false;
+    // Prism Shards: a narrow faceted body, crystal crest on the head and studs
+    // standing on the base rim.
+    lower.scale.set(0.92, 1.05, 0.92);
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2 + 0.3;
+      const stud = mesh(octa(0.055), glow, Math.sin(a) * baseR * 0.9, 0.09, Math.cos(a) * baseR * 0.9, lower);
+      stud.rotation.set(a * 0.5, a, 0.2);
+      stud.castShadow = false;
     }
-    const crest = mesh(octa(0.1), accent, 0, sp.neck + 0.58, 0, upper);
-    crest.rotation.y = 0.6;
+    const crest = mesh(octa(0.085), accent, 0, eyeY + 0.1, 0, upper);
+    crest.rotation.z = 0.28;
+    crest.rotation.y = 0.5;
   }
 
   root.rotation.y = restHeading(type, color);

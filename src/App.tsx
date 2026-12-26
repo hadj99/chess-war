@@ -23,7 +23,7 @@ import type { Engine } from "./three/engine";
 import { cn } from "./utils/cn";
 
 type Screen = "device" | "menu" | "game" | "gallery" | "tutorial" | "friends" | "settings" | "account" | "learn";
-export const VERSION = "1.2.1";
+export const VERSION = "1.3.0";
 
 const startPosition = () => new Chess().board().flat().filter((p) => p !== null).map((p) => ({ square: p.square, type: p.type, color: p.color }));
 const queryCode = () => cleanCode(new URLSearchParams(window.location.search).get("room") || "");
